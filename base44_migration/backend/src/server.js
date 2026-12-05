@@ -476,7 +476,7 @@ app.post(
 
     const data = {
       ...req.body,
-      created_by_id: req.user.id,
+      // created_by_id: req.user.id,
     };
 
     const entries = Object.entries(data).filter(
@@ -532,7 +532,7 @@ app.post(
       for (const row of rows) {
         const data = {
           ...row,
-          created_by_id: req.user.id,
+          // created_by_id: req.user.id,
         };
 
         const entries = Object.entries(data).filter(
