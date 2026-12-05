@@ -26,19 +26,6 @@ The first account registered becomes the administrator; later registrations are 
 
 For local development only, set `ENABLE_AUTH_BYPASS=true` in `backend/.env` to let the temporary frontend admin access API data without signing in. The bypass is disabled whenever `NODE_ENV=production`; never expose the API while it is enabled.
 
-## Render backend deployment
-
-Configure the backend as a separate Render web service:
-
-- Root Directory: `base44_migration/backend` (relative to the Git repository root)
-- Build Command: `npm ci`
-- Start Command: `npm start`
-- Environment: set `DATABASE_URL`, `JWT_SECRET`, `NODE_ENV=production`, and `FRONTEND_ORIGIN` to the deployed frontend's origin. Render provides `PORT`.
-
-Save these settings and redeploy. Installing only the frontend dependencies does not install the backend packages, including `dotenv`.
-
-The current frontend uses a temporary hardcoded admin and does not sign in to the API. Restore frontend authentication before using the deployed API: the backend bypass is disabled in production.
-
 ## Notes / remaining integrations
 - Base44 SDK, Base44 Vite plugin, Base44 app configuration, and Base44 authentication have been removed.
 - Product, supplier, customer, category, stock movement, and transaction data operations now use the independent API and Neon.
