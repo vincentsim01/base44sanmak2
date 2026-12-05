@@ -1,7 +1,7 @@
 
 const API_URL = (
   import.meta.env.VITE_API_URL ||
-  "http://localhost:3000"
+  "http://localhost:3000" || "https://base44sanmak2.onrender.com/api/suppliers"
 ).replace(/\/+$/, "");
 
 // ========================================
