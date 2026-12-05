@@ -384,7 +384,8 @@ function getFilter(req) {
 // 10. GENERIC DATABASE API
 // ========================================
 
-app.use("/api/:table", auth, validTable);
+// 
+app.use("/api/:table", validTable);
 
 // GET COUNT
 app.get(
@@ -469,7 +470,7 @@ app.get(
 // CREATE RECORD
 app.post(
   "/api/:table",
-  requireAdmin,
+  // requireAdmin,
   asyncHandler(async (req, res) => {
     const table = req.params.table;
 
@@ -512,7 +513,7 @@ app.post(
 // BULK CREATE
 app.post(
   "/api/:table/bulk",
-  requireAdmin,
+  // requireAdmin,
   asyncHandler(async (req, res) => {
     const table = req.params.table;
     const rows = Array.isArray(req.body) ? req.body : [];
@@ -575,7 +576,7 @@ app.post(
 // BULK UPDATE
 app.patch(
   "/api/:table/bulk",
-  requireAdmin,
+  // requireAdmin,
   asyncHandler(async (req, res) => {
     const table = req.params.table;
 
@@ -619,7 +620,7 @@ app.patch(
 // UPDATE ONE RECORD
 app.patch(
   "/api/:table/:id",
-  requireAdmin,
+  // requireAdmin,
   asyncHandler(async (req, res) => {
     const table = req.params.table;
 
@@ -664,7 +665,7 @@ app.patch(
 // BULK DELETE
 app.delete(
   "/api/:table/bulk",
-  requireAdmin,
+  // requireAdmin,
   asyncHandler(async (req, res) => {
     const table = req.params.table;
 
@@ -685,7 +686,7 @@ app.delete(
 // DELETE ONE RECORD
 app.delete(
   "/api/:table/:id",
-  requireAdmin,
+  // requireAdmin,
   asyncHandler(async (req, res) => {
     await pool.query(
       `DELETE FROM "${req.params.table}" WHERE id = $1`,
