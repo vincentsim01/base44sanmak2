@@ -9,7 +9,7 @@ const API_URL = (
 // ========================================
 
 export async function apiRequest(path, options = {}) {
-  const token = localStorage.getItem("stockflow_token");
+  // const token = localStorage.getItem("stockflow_token");
 
   const headers = {
     Accept: "application/json",
@@ -17,9 +17,9 @@ export async function apiRequest(path, options = {}) {
     ...options.headers,
   };
 
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+  // if (token) {
+  //   headers.Authorization = `Bearer ${token}`;
+  // }
 
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
