@@ -1,11 +1,12 @@
-```javascript
+
 const API_URL =
-  import.meta.env.VITE_API_URL || "https://base44sanmak2.onrender.com";
+  import.meta.env.VITE_API_URL ||
+  "https://base44sanmak2.onrender.com";
 
 console.log("StockFlow API URL:", API_URL);
 
 // --------------------------------------
-// CENTRAL API REQUEST FUNCTION
+// MAIN API REQUEST
 // --------------------------------------
 
 export async function apiRequest(path, options = {}) {
@@ -46,11 +47,8 @@ export async function apiRequest(path, options = {}) {
 
 function createEntityApi(endpoint) {
   return {
-    // GET ALL RECORDS
-    getAll: () =>
-      apiRequest(`/api/${endpoint}`),
+    getAll: () => apiRequest(`/api/${endpoint}`),
 
-    // GET RECORDS WITH FILTERS / SORT / LIMIT
     list: (options = {}) => {
       const params = new URLSearchParams();
 
@@ -73,38 +71,33 @@ function createEntityApi(endpoint) {
       );
     },
 
-    // GET ONE RECORD
     get: (id) =>
       apiRequest(`/api/${endpoint}/${id}`),
 
-    // CREATE RECORD
     create: (data) =>
       apiRequest(`/api/${endpoint}`, {
         method: "POST",
         body: JSON.stringify(data),
       }),
 
-    // UPDATE RECORD
     update: (id, data) =>
       apiRequest(`/api/${endpoint}/${id}`, {
         method: "PATCH",
         body: JSON.stringify(data),
       }),
 
-    // DELETE RECORD
     delete: (id) =>
       apiRequest(`/api/${endpoint}/${id}`, {
         method: "DELETE",
       }),
 
-    // COUNT RECORDS
     count: () =>
       apiRequest(`/api/${endpoint}/count`),
   };
 }
 
 // --------------------------------------
-// DATABASE API
+// DATABASE ENTITIES
 // --------------------------------------
 
 export const db = {
@@ -116,4 +109,3 @@ export const db = {
     Customer: createEntityApi("customers"),
   },
 };
-```
