@@ -1,103 +1,229 @@
-import { useState, useEffect } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2 } from "lucide-react";
 
-export default function CustomerForm({ open, onOpenChange, customer, onSave }) {
-  const [formData, setFormData] = useState({
-    name: "", email: "", phone: "", company: "",
-    address: "", customer_type: "retail", status: "active", notes: ""
-  });
+const initialForm = {
+  name: "",
+  customer_type: "retail",
+  company: "",
+  email: "",
+  phone: "",
+  address: "",
+  status: "active",
+  notes: "",
+  is_favourite: false,
+};
+
+export default function CustomerForm({
+  open,
+  onOpenChange,
+  customer,
+  onSave,
+}) {
+  const [form, setForm] = useState(initialForm);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    if (customer) {
-      setFormData({
-        name: customer.name || "", email: customer.email || "",
-        phone: customer.phone || "", company: customer.company || "",
-        address: customer.address || "", customer_type: customer.customer_type || "retail",
-        status: customer.status || "active", notes: customer.notes || ""
-      });
-    } else {
-      setFormData({ name: "", email: "", phone: "", company: "", address: "", customer_type: "retail", status: "active", notes: "" });
+    if (open) {
+      setForm(customer ? { ...initialForm, ...customer } : initialForm);
+      setError("");
     }
-  }, [customer, open]);
+  }, [open, customer]);
+
+  if (!open) return null;
+
+  const updateField = (field, value) => {
+    setForm((current) => ({
+      ...current,
+      [field]: value,
+    }));
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setSaving(true);
-    await onSave(formData, customer?.id);
-    setSaving(false);
-    onOpenChange(false);
+
+    if (!form.name.trim()) {
+      setError("Customer name is required.");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setError("");
+
+      await onSave(
+        {
+          ...form,
+          name: form.name.trim(),
+        },
+        customer?.id
+      );
+
+      onOpenChange(false);
+    } catch (err) {
+      setError(err.message || "Could not save customer.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{customer ? "Edit" : "Add"} Customer</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4 mt-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2">
-              <Label>Name *</Label>
-              <Input value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} required />
-            </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+        <div className="mb-6 flex items-center justify-between">
+          <h2 className="text-xl font-bold">
+            {customer ? "Edit Customer" : "Add Customer"}
+          </h2>
+
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            className="text-2xl text-slate-400 hover:text-slate-700"
+          >
+            ×
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-sm font-medium">
+              Customer Name *
+            </label>
+            <Input
+              value={form.name}
+              onChange={(e) => updateField("name", e.target.value)}
+              placeholder="Enter customer name"
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <Label>Email</Label>
-              <Input type="email" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} />
+              <label className="mb-1 block text-sm font-medium">
+                Customer Type
+              </label>
+              <select
+                value={form.customer_type}
+                onChange={(e) =>
+                  updateField("customer_type", e.target.value)
+                }
+                className="w-full rounded-md border border-slate-200 bg-white p-2 text-sm"
+              >
+                <option value="retail">Retail</option>
+                <option value="wholesale">Wholesale</option>
+                <option value="b2b">B2B</option>
+              </select>
             </div>
+
             <div>
-              <Label>Phone</Label>
-              <Input value={formData.phone} onChange={e => setFormData({ ...formData, phone: e.target.value })} />
-            </div>
-            <div>
-              <Label>Company</Label>
-              <Input value={formData.company} onChange={e => setFormData({ ...formData, company: e.target.value })} />
-            </div>
-            <div>
-              <Label>Customer Type</Label>
-              <Select value={formData.customer_type} onValueChange={v => setFormData({ ...formData, customer_type: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="retail">Retail</SelectItem>
-                  <SelectItem value="wholesale">Wholesale</SelectItem>
-                  <SelectItem value="b2b">B2B</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label>Status</Label>
-              <Select value={formData.status} onValueChange={v => setFormData({ ...formData, status: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="inactive">Inactive</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="col-span-2">
-              <Label>Address</Label>
-              <Input value={formData.address} onChange={e => setFormData({ ...formData, address: e.target.value })} />
-            </div>
-            <div className="col-span-2">
-              <Label>Notes</Label>
-              <Textarea value={formData.notes} onChange={e => setFormData({ ...formData, notes: e.target.value })} rows={2} />
+              <label className="mb-1 block text-sm font-medium">
+                Status
+              </label>
+              <select
+                value={form.status}
+                onChange={(e) => updateField("status", e.target.value)}
+                className="w-full rounded-md border border-slate-200 bg-white p-2 text-sm"
+              >
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
             </div>
           </div>
-          <div className="flex justify-end gap-3 pt-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium">
+              Company
+            </label>
+            <Input
+              value={form.company}
+              onChange={(e) => updateField("company", e.target.value)}
+              placeholder="Company name"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-sm font-medium">
+                Email
+              </label>
+              <Input
+                type="email"
+                value={form.email}
+                onChange={(e) => updateField("email", e.target.value)}
+                placeholder="customer@example.com"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-sm font-medium">
+                Phone
+              </label>
+              <Input
+                value={form.phone}
+                onChange={(e) => updateField("phone", e.target.value)}
+                placeholder="Phone number"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium">
+              Address
+            </label>
+            <Input
+              value={form.address}
+              onChange={(e) => updateField("address", e.target.value)}
+              placeholder="Customer address"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium">
+              Notes
+            </label>
+            <textarea
+              value={form.notes}
+              onChange={(e) => updateField("notes", e.target.value)}
+              placeholder="Additional notes"
+              rows={3}
+              className="w-full rounded-md border border-slate-200 p-3 text-sm"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={Boolean(form.is_favourite)}
+              onChange={(e) =>
+                updateField("is_favourite", e.target.checked)
+              }
+            />
+            Add to favourites
+          </label>
+
+          {error && (
+            <p className="rounded-md bg-red-50 p-3 text-sm text-red-600">
+              {error}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2 pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+            >
+              Cancel
+            </Button>
+
             <Button type="submit" disabled={saving}>
-              {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              {customer ? "Update" : "Create"}
+              {saving ? "Saving..." : customer ? "Update Customer" : "Save Customer"}
             </Button>
           </div>
         </form>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </div>
   );
 }
