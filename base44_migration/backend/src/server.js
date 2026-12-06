@@ -3,25 +3,19 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import pg from "pg";
-import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 
 const { Pool } = pg;
-const app = express();
 
+const app = express();
 const PORT = process.env.PORT || 3000;
+
+// --------------------------------------
+// DATABASE CONNECTION
+// --------------------------------------
 
 if (!process.env.DATABASE_URL) {
   throw new Error("DATABASE_URL is required");
 }
-
-if (!process.env.JWT_SECRET) {
-  throw new Error("JWT_SECRET is required");
-}
-
-// ========================================
-// 1. NEON DATABASE
-// ========================================
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -30,684 +24,493 @@ const pool = new Pool({
   },
 });
 
-pool.on("error", (error) => {
-  console.error("Unexpected database error:", error);
-});
+// --------------------------------------
+// CORS CONFIGURATION
+// --------------------------------------
 
-// ========================================
-// 2. GLOBAL CORS CONFIGURATION
-// ========================================
-
-const configuredOrigins = (
-  process.env.FRONTEND_ORIGIN || ""
+const allowedOrigins = (
+  process.env.FRONTEND_ORIGIN ||
+  "http://localhost:5173,http://localhost:3001"
 )
   .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+  .map((origin) => origin.trim());
 
-const allowedOrigins = new Set([
-  "http://localhost:5173",
-  "http://localhost:3001",
-  "https://base44sanmak2.onrender.com",
-  ...configuredOrigins,
-]);
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Allow requests without an Origin header, such as server-to-server
+      // requests and health checks.
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
 
-const corsOptions = {
-  origin: (origin, callback) => {
-    if (!origin || allowedOrigins.has(origin)) {
-      return callback(null, true);
-    }
+      return callback(new Error("Origin not allowed by CORS"));
+    },
+    methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type"],
+  })
+);
 
-    console.error("Blocked CORS origin:", origin);
+app.use(express.json({ limit: "10mb" }));
 
-    return callback(new Error("Origin not allowed by CORS"));
-  },
-  methods: [
-    "GET",
-    "HEAD",
-    "POST",
-    "PUT",
-    "PATCH",
-    "DELETE",
-    "OPTIONS",
-  ],
-  allowedHeaders: [
-    "Content-Type",
-    "Authorization",
-  ],
-  credentials: true,
-  optionsSuccessStatus: 204,
-};
+// --------------------------------------
+// AUTHENTICATION DISABLED
+// --------------------------------------
 
-// MUST BE BEFORE ALL API ROUTES
-app.use(cors(corsOptions));
+// Authentication is intentionally disabled in this version.
+//
+// The following are NOT being used:
+// - JWT authentication
+// - Login route
+// - Registration route
+// - Authorization middleware
+// - Admin role restrictions
+//
+// If you enable authentication in the future, add the middleware
+// and protect the relevant routes before making the API public.
 
-app.use(express.json({ limit: "5mb" }));
-
-// ========================================
-// 3. DATABASE TABLE WHITELIST
-// ========================================
+// --------------------------------------
+// DATABASE TABLES AND ALLOWED COLUMNS
+// --------------------------------------
 
 const TABLES = {
-  products: [
-    "id", "name", "sku", "brand", "category",
-    "quantity", "min_stock_level", "warehouse_location",
-    "unit_price", "supplier", "image_url", "status",
-    "is_favourite", "created_date", "updated_date",
-    "created_by_id"
-  ],
-
-  product_categories: [
-    "id", "name", "value", "color",
-    "created_date", "updated_date", "created_by_id"
-  ],
-
   suppliers: [
-    "id", "name", "type", "category",
-    "contact_name", "email", "phone", "address",
-    "website", "payment_terms", "status", "notes",
-    "is_favourite", "created_date", "updated_date",
-    "created_by_id"
+    "id",
+    "name",
+    "type",
+    "contact_name",
+    "email",
+    "phone",
+    "address",
+    "website",
+    "payment_terms",
+    "status",
+    "notes",
+    "is_favourite",
+    "created_date",
+    "updated_date",
+    "created_by_id",
   ],
 
   supplier_categories: [
-    "id", "name", "value",
-    "created_date", "updated_date", "created_by_id"
+    "id",
+    "name",
+    "value",
+    "created_date",
+    "updated_date",
+    "created_by_id",
   ],
 
-  product_suppliers: [
-    "id", "product_id", "product_name",
-    "supplier_id", "supplier_name", "unit_price",
-    "lead_time_days", "min_order_qty", "notes",
-    "created_date", "updated_date", "created_by_id"
+  products: [
+    "id",
+    "name",
+    "sku",
+    "brand",
+    "category",
+    "quantity",
+    "min_stock_level",
+    "warehouse_location",
+    "unit_price",
+    "supplier",
+    "image_url",
+    "status",
+    "is_favourite",
+    "created_date",
+    "updated_date",
+    "created_by_id",
   ],
 
-  customers: [
-    "id", "name", "email", "phone", "company",
-    "address", "customer_type", "status", "notes",
-    "is_favourite", "created_date", "updated_date",
-    "created_by_id"
-  ],
-
-  stock_movements: [
-    "id", "product_id", "product_name", "type",
-    "quantity", "reference", "supplier_id",
-    "supplier_name", "customer_id", "customer_name",
-    "unit_price", "purpose", "destination",
-    "sale_price", "purchase_price", "profit",
-    "notes", "created_date", "updated_date",
-    "created_by_id"
-  ],
-
-  customer_transactions: [
-    "id", "customer_id", "customer_name",
-    "purpose", "date", "reference", "status",
-    "notes", "items", "total_value",
-    "created_date", "updated_date", "created_by_id"
-  ],
-
-  warehouse_zones: [
-    "id", "name", "code", "description",
-    "capacity", "created_date", "updated_date",
-    "created_by_id"
+  product_categories: [
+    "id",
+    "name",
+    "value",
+    "color",
+    "created_date",
+    "updated_date",
+    "created_by_id",
   ],
 };
 
-// ========================================
-// 4. AUTHENTICATION
-// ========================================
-
-const auth = (req, res, next) => {
-  try {
-    const header = req.headers.authorization || "";
-    const token = header.replace(/^Bearer\s+/i, "");
-
-    if (!token) {
-      return res.status(401).json({
-        message: "Sign in required",
-      });
-    }
-
-    req.user = jwt.verify(
-      token,
-      process.env.JWT_SECRET
-    );
-
-    next();
-  } catch (error) {
-    return res.status(401).json({
-      message: "Session expired. Please sign in again.",
-    });
-  }
-};
-
-const requireAdmin = (req, res, next) => {
-  if (req.user?.role !== "admin") {
-    return res.status(403).json({
-      message: "Administrator access required",
-    });
-  }
-
-  next();
-};
-
-const tokenFor = (user) => {
-  return jwt.sign(
-    {
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      name: user.name,
-    },
-    process.env.JWT_SECRET,
-    { expiresIn: "7d" }
-  );
-};
-
-const asyncHandler = (fn) => {
-  return (req, res, next) => {
-    Promise.resolve(fn(req, res, next)).catch(next);
-  };
-};
-
-// ========================================
-// 5. HEALTH CHECK
-// ========================================
+// --------------------------------------
+// HEALTH CHECK
+// --------------------------------------
 
 app.get("/", (req, res) => {
   res.json({
-    success: true,
     message: "StockFlow API is running",
+    authentication: "disabled",
   });
 });
 
-app.get(
-  "/api/health",
-  asyncHandler(async (req, res) => {
+app.get("/api/health", async (req, res) => {
+  try {
     await pool.query("SELECT 1");
 
     res.json({
-      success: true,
+      status: "ok",
       database: "connected",
+      authentication: "disabled",
     });
-  })
-);
-
-// ========================================
-// 6. REGISTER
-// ========================================
-
-app.post(
-  "/api/auth/register",
-  asyncHandler(async (req, res) => {
-    const { name, email, password } = req.body || {};
-
-    if (!name || !email || !password || password.length < 8) {
-      return res.status(400).json({
-        message: "Name, email and password (minimum 8 characters) are required",
-      });
-    }
-
-    const count = await pool.query(
-      "SELECT COUNT(*)::int AS count FROM app_users"
-    );
-
-    const role =
-      count.rows[0].count === 0 ? "admin" : "user";
-
-    const hash = await bcrypt.hash(password, 12);
-
-    const result = await pool.query(
-      `INSERT INTO app_users
-       (name, email, password_hash, role)
-       VALUES ($1, LOWER($2), $3, $4)
-       RETURNING id, name, email, role`,
-      [name, email, hash, role]
-    );
-
-    const user = result.rows[0];
-
-    res.status(201).json({
-      user,
-      token: tokenFor(user),
+  } catch (error) {
+    res.status(500).json({
+      status: "error",
+      database: "disconnected",
+      message: error.message,
     });
-  })
-);
+  }
+});
 
-// ========================================
-// 7. LOGIN
-// ========================================
+// --------------------------------------
+// HELPER FUNCTIONS
+// --------------------------------------
 
-app.post(
-  "/api/auth/login",
-  asyncHandler(async (req, res) => {
-    const { email, password } = req.body || {};
+function isValidTable(table) {
+  return Object.prototype.hasOwnProperty.call(TABLES, table);
+}
 
-    const result = await pool.query(
-      `SELECT id, name, email, role, password_hash
-       FROM app_users
-       WHERE email = LOWER($1)`,
-      [email || ""]
-    );
+function getAllowedColumns(table) {
+  return TABLES[table];
+}
 
-    const user = result.rows[0];
+function filterFields(table, body, exclude = []) {
+  const allowedColumns = getAllowedColumns(table);
 
-    if (
-      !user ||
-      !(await bcrypt.compare(password || "", user.password_hash))
-    ) {
-      return res.status(401).json({
-        message: "Incorrect email or password",
-      });
-    }
-
-    delete user.password_hash;
-
-    res.json({
-      user,
-      token: tokenFor(user),
-    });
-  })
-);
-
-// ========================================
-// 8. CURRENT USER
-// ========================================
-
-app.get(
-  "/api/auth/me",
-  auth,
-  asyncHandler(async (req, res) => {
-    const result = await pool.query(
-      `SELECT id, name, email, role
-       FROM app_users
-       WHERE id = $1`,
-      [req.user.id]
-    );
-
-    if (!result.rowCount) {
-      return res.status(401).json({
-        message: "Account no longer exists",
-      });
-    }
-
-    res.json({
-      user: result.rows[0],
-    });
-  })
-);
-
-// ========================================
-// 9. DATABASE HELPERS
-// ========================================
-
-function safeWhere(table, filter = {}, start = 1) {
-  const columns = TABLES[table];
-
-  const entries = Object.entries(filter).filter(
-    ([key, value]) =>
-      columns.includes(key) &&
-      value !== undefined &&
-      value !== null
+  return Object.fromEntries(
+    Object.entries(body || {}).filter(
+      ([key, value]) =>
+        allowedColumns.includes(key) &&
+        !exclude.includes(key) &&
+        key !== "id" &&
+        value !== undefined
+    )
   );
-
-  return {
-    sql: entries.length
-      ? " WHERE " +
-        entries
-          .map(([key], index) => `"${key}" = $${start + index}`)
-          .join(" AND ")
-      : "",
-
-    values: entries.map(([, value]) => value),
-  };
 }
 
-function validTable(req, res, next) {
-  if (!TABLES[req.params.table]) {
-    return res.status(404).json({
-      message: "Unknown data resource",
-    });
-  }
-
-  next();
-}
-
-function getFilter(req) {
-  try {
-    return JSON.parse(req.query.filter || "{}");
-  } catch {
-    throw new Error("Invalid filter JSON");
-  }
-}
-
-// ========================================
-// 10. GENERIC DATABASE API
-// ========================================
-
-// 
-app.use("/api/:table", validTable);
-
-// GET COUNT
-app.get(
-  "/api/:table/count",
-  asyncHandler(async (req, res) => {
-    const table = req.params.table;
-
-    const { sql, values } = safeWhere(
-      table,
-      getFilter(req)
-    );
-
-    const result = await pool.query(
-      `SELECT COUNT(*)::int AS count FROM "${table}"${sql}`,
-      values
-    );
-
-    res.json({
-      count: result.rows[0].count,
-    });
-  })
-);
-
+// --------------------------------------
 // GET ALL RECORDS
-app.get(
-  "/api/:table",
-  asyncHandler(async (req, res) => {
-    const table = req.params.table;
+// Example: GET /api/products
+// Example: GET /api/suppliers?limit=20
+// Example: GET /api/products?sort=-created_date
+// --------------------------------------
 
-    const { sql, values } = safeWhere(
-      table,
-      getFilter(req)
-    );
+app.get("/api/:table", async (req, res) => {
+  const { table } = req.params;
 
-    let order = "";
+  if (!isValidTable(table)) {
+    return res.status(404).json({
+      message: "Table not found",
+    });
+  }
 
-    if (req.query.sort) {
-      const raw = String(req.query.sort);
-      const descending = raw.startsWith("-");
-      const column = raw.replace(/^[-+]/, "");
+  try {
+    const allowedColumns = getAllowedColumns(table);
 
-      if (TABLES[table].includes(column)) {
-        order = ` ORDER BY "${column}" ${
-          descending ? "DESC" : "ASC"
-        }`;
+    let sql = `SELECT * FROM "${table}"`;
+    const values = [];
+    const conditions = [];
+
+    // Optional JSON filter:
+    // ?filter={"status":"active"}
+    if (req.query.filter) {
+      let filter;
+
+      try {
+        filter = JSON.parse(req.query.filter);
+      } catch {
+        return res.status(400).json({
+          message: "Invalid filter JSON",
+        });
+      }
+
+      for (const [key, value] of Object.entries(filter)) {
+        if (!allowedColumns.includes(key) || key === "id" && value === undefined) {
+          continue;
+        }
+
+        values.push(value);
+        conditions.push(`"${key}" = $${values.length}`);
       }
     }
 
-    const limit = Math.min(
-      Math.max(parseInt(req.query.limit || "500", 10) || 500, 1),
-      1000
-    );
+    if (conditions.length > 0) {
+      sql += ` WHERE ${conditions.join(" AND ")}`;
+    }
 
-    const result = await pool.query(
-      `SELECT * FROM "${table}"${sql}${order} LIMIT ${limit}`,
-      values
-    );
+    // Sorting:
+    // ?sort=-created_date means newest first.
+    // ?sort=name means alphabetical.
+    const sortValue = req.query.sort || "-created_date";
+    const descending = sortValue.startsWith("-");
+    const sortColumn = descending ? sortValue.slice(1) : sortValue;
+
+    if (allowedColumns.includes(sortColumn)) {
+      sql += ` ORDER BY "${sortColumn}" ${descending ? "DESC" : "ASC"}`;
+    } else if (allowedColumns.includes("created_date")) {
+      sql += ` ORDER BY "created_date" DESC`;
+    }
+
+    // Optional limit
+    const requestedLimit = Number.parseInt(req.query.limit, 10);
+
+    if (Number.isFinite(requestedLimit) && requestedLimit > 0) {
+      values.push(Math.min(requestedLimit, 500));
+      sql += ` LIMIT $${values.length}`;
+    }
+
+    const result = await pool.query(sql, values);
 
     res.json(result.rows);
-  })
-);
+  } catch (error) {
+    console.error(`GET /api/${table}:`, error);
 
-// GET ONE RECORD
-app.get(
-  "/api/:table/:id",
-  asyncHandler(async (req, res) => {
+    res.status(500).json({
+      message: "Could not fetch records",
+      error: error.message,
+    });
+  }
+});
+
+// --------------------------------------
+// GET RECORD COUNT
+// Example: GET /api/products/count
+// --------------------------------------
+
+app.get("/api/:table/count", async (req, res) => {
+  const { table } = req.params;
+
+  if (!isValidTable(table)) {
+    return res.status(404).json({
+      message: "Table not found",
+    });
+  }
+
+  try {
     const result = await pool.query(
-      `SELECT * FROM "${req.params.table}" WHERE id = $1`,
-      [req.params.id]
+      `SELECT COUNT(*)::int AS count FROM "${table}"`
     );
 
-    if (!result.rowCount) {
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error(`COUNT /api/${table}:`, error);
+
+    res.status(500).json({
+      message: "Could not count records",
+      error: error.message,
+    });
+  }
+});
+
+// --------------------------------------
+// GET ONE RECORD
+// Example: GET /api/products/1
+// --------------------------------------
+
+app.get("/api/:table/:id", async (req, res) => {
+  const { table, id } = req.params;
+
+  if (!isValidTable(table)) {
+    return res.status(404).json({
+      message: "Table not found",
+    });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT * FROM "${table}" WHERE id = $1`,
+      [id]
+    );
+
+    if (result.rows.length === 0) {
       return res.status(404).json({
         message: "Record not found",
       });
     }
 
     res.json(result.rows[0]);
-  })
-);
+  } catch (error) {
+    console.error(`GET /api/${table}/${id}:`, error);
 
+    res.status(500).json({
+      message: "Could not fetch record",
+      error: error.message,
+    });
+  }
+});
+
+// --------------------------------------
 // CREATE RECORD
-app.post(
-  "/api/:table",
-  // requireAdmin,
-  asyncHandler(async (req, res) => {
-    const table = req.params.table;
+// Example: POST /api/products
+// --------------------------------------
 
-    const data = {
-      ...req.body,
-      // created_by_id: req.user.id,
-    };
+app.post("/api/:table", async (req, res) => {
+  const { table } = req.params;
 
-    const entries = Object.entries(data).filter(
-      ([key, value]) =>
-        TABLES[table].includes(key) &&
-        value !== undefined
-    );
+  if (!isValidTable(table)) {
+    return res.status(404).json({
+      message: "Table not found",
+    });
+  }
 
-    if (!entries.length) {
+  try {
+    const data = filterFields(table, req.body, [
+      "created_date",
+      "updated_date",
+      "created_by_id",
+    ]);
+
+    if (table === "suppliers" || table === "products") {
+      if (!data.name || !String(data.name).trim()) {
+        return res.status(400).json({
+          message: "Name is required",
+        });
+      }
+
+      data.name = String(data.name).trim();
+    }
+
+    if (Object.keys(data).length === 0) {
       return res.status(400).json({
-        message: "No valid fields supplied",
+        message: "No valid fields provided",
       });
     }
 
-    const columns = entries
-      .map(([key]) => `"${key}"`)
-      .join(", ");
+    const columns = Object.keys(data);
+    const values = Object.values(data);
 
-    const placeholders = entries
+    const columnSQL = columns.map((column) => `"${column}"`).join(", ");
+    const placeholderSQL = columns
       .map((_, index) => `$${index + 1}`)
       .join(", ");
 
-    const result = await pool.query(
-      `INSERT INTO "${table}" (${columns})
-       VALUES (${placeholders})
-       RETURNING *`,
-      entries.map(([, value]) => value)
-    );
+    const sql = `
+      INSERT INTO "${table}" (${columnSQL})
+      VALUES (${placeholderSQL})
+      RETURNING *
+    `;
+
+    const result = await pool.query(sql, values);
 
     res.status(201).json(result.rows[0]);
-  })
-);
+  } catch (error) {
+    console.error(`POST /api/${table}:`, error);
 
-// BULK CREATE
-app.post(
-  "/api/:table/bulk",
-  // requireAdmin,
-  asyncHandler(async (req, res) => {
-    const table = req.params.table;
-    const rows = Array.isArray(req.body) ? req.body : [];
+    res.status(500).json({
+      message: "Could not create record",
+      error: error.message,
+    });
+  }
+});
 
-    if (!rows.length) {
-      return res.json([]);
-    }
+// --------------------------------------
+// UPDATE RECORD
+// Example: PATCH /api/products/1
+// --------------------------------------
 
-    const client = await pool.connect();
+app.patch("/api/:table/:id", async (req, res) => {
+  const { table, id } = req.params;
 
-    try {
-      await client.query("BEGIN");
+  if (!isValidTable(table)) {
+    return res.status(404).json({
+      message: "Table not found",
+    });
+  }
 
-      const output = [];
+  try {
+    const data = filterFields(table, req.body, [
+      "created_date",
+      "updated_date",
+      "created_by_id",
+    ]);
 
-      for (const row of rows) {
-        const data = {
-          ...row,
-          // created_by_id: req.user.id,
-        };
-
-        const entries = Object.entries(data).filter(
-          ([key, value]) =>
-            TABLES[table].includes(key) &&
-            value !== undefined
-        );
-
-        if (!entries.length) continue;
-
-        const columns = entries
-          .map(([key]) => `"${key}"`)
-          .join(", ");
-
-        const placeholders = entries
-          .map((_, index) => `$${index + 1}`)
-          .join(", ");
-
-        const result = await client.query(
-          `INSERT INTO "${table}" (${columns})
-           VALUES (${placeholders})
-           RETURNING *`,
-          entries.map(([, value]) => value)
-        );
-
-        output.push(result.rows[0]);
-      }
-
-      await client.query("COMMIT");
-
-      res.status(201).json(output);
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  })
-);
-
-// BULK UPDATE
-app.patch(
-  "/api/:table/bulk",
-  // requireAdmin,
-  asyncHandler(async (req, res) => {
-    const table = req.params.table;
-
-    const { filter = {}, data = {} } = req.body || {};
-
-    const patch = Object.entries(data).filter(
-      ([key, value]) =>
-        TABLES[table].includes(key) &&
-        !["id", "created_date", "created_by_id"].includes(key) &&
-        value !== undefined
-    );
-
-    if (!patch.length) {
+    if (Object.keys(data).length === 0) {
       return res.status(400).json({
-        message: "No valid update fields",
+        message: "No valid fields provided",
       });
     }
 
-    const where = safeWhere(
-      table,
-      filter,
-      patch.length + 1
-    );
+    const columns = Object.keys(data);
+    const values = Object.values(data);
 
-    const set = patch
-      .map(([key], index) => `"${key}" = $${index + 1}`)
+    const setSQL = columns
+      .map((column, index) => `"${column}" = $${index + 1}`)
       .join(", ");
 
-    const result = await pool.query(
-      `UPDATE "${table}" SET ${set}${where.sql} RETURNING *`,
-      [
-        ...patch.map(([, value]) => value),
-        ...where.values,
-      ]
-    );
-
-    res.json(result.rows);
-  })
-);
-
-// UPDATE ONE RECORD
-app.patch(
-  "/api/:table/:id",
-  // requireAdmin,
-  asyncHandler(async (req, res) => {
-    const table = req.params.table;
-
-    const entries = Object.entries(req.body || {}).filter(
-      ([key, value]) =>
-        TABLES[table].includes(key) &&
-        !["id", "created_date", "created_by_id"].includes(key) &&
-        value !== undefined
-    );
-
-    if (!entries.length) {
-      return res.status(400).json({
-        message: "No valid update fields",
-      });
-    }
-
-    const set = entries
-      .map(([key], index) => `"${key}" = $${index + 1}`)
-      .join(", ");
+    values.push(id);
 
     const result = await pool.query(
-      `UPDATE "${table}"
-       SET ${set}
-       WHERE id = $${entries.length + 1}
-       RETURNING *`,
-      [
-        ...entries.map(([, value]) => value),
-        req.params.id,
-      ]
+      `
+        UPDATE "${table}"
+        SET ${setSQL},
+            "updated_date" = CURRENT_TIMESTAMP
+        WHERE id = $${values.length}
+        RETURNING *
+      `,
+      values
     );
 
-    if (!result.rowCount) {
+    if (result.rows.length === 0) {
       return res.status(404).json({
         message: "Record not found",
       });
     }
 
     res.json(result.rows[0]);
-  })
-);
+  } catch (error) {
+    console.error(`PATCH /api/${table}/${id}:`, error);
 
-// BULK DELETE
-app.delete(
-  "/api/:table/bulk",
-  // requireAdmin,
-  asyncHandler(async (req, res) => {
-    const table = req.params.table;
+    res.status(500).json({
+      message: "Could not update record",
+      error: error.message,
+    });
+  }
+});
 
-    const { sql, values } = safeWhere(
-      table,
-      req.body?.filter || {}
+// --------------------------------------
+// DELETE RECORD
+// Example: DELETE /api/products/1
+// --------------------------------------
+
+app.delete("/api/:table/:id", async (req, res) => {
+  const { table, id } = req.params;
+
+  if (!isValidTable(table)) {
+    return res.status(404).json({
+      message: "Table not found",
+    });
+  }
+
+  try {
+    const result = await pool.query(
+      `DELETE FROM "${table}" WHERE id = $1 RETURNING *`,
+      [id]
     );
 
-    await pool.query(
-      `DELETE FROM "${table}"${sql}`,
-      values
-    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        message: "Record not found",
+      });
+    }
 
-    res.status(204).end();
-  })
-);
+    res.json({
+      message: "Record deleted successfully",
+      record: result.rows[0],
+    });
+  } catch (error) {
+    console.error(`DELETE /api/${table}/${id}:`, error);
 
-// DELETE ONE RECORD
-app.delete(
-  "/api/:table/:id",
-  // requireAdmin,
-  asyncHandler(async (req, res) => {
-    await pool.query(
-      `DELETE FROM "${req.params.table}" WHERE id = $1`,
-      [req.params.id]
-    );
+    res.status(500).json({
+      message: "Could not delete record",
+      error: error.message,
+    });
+  }
+});
 
-    res.status(204).end();
-  })
-);
-
-// ========================================
-// 11. ERROR HANDLER
-// ========================================
+// --------------------------------------
+// ERROR HANDLER
+// --------------------------------------
 
 app.use((error, req, res, next) => {
-  console.error("API error:", error);
-
-  if (res.headersSent) {
-    return next(error);
-  }
+  console.error("Server error:", error);
 
   if (error.message === "Origin not allowed by CORS") {
     return res.status(403).json({
@@ -717,20 +520,14 @@ app.use((error, req, res, next) => {
 
   res.status(500).json({
     message: "Internal server error",
-    error:
-      process.env.NODE_ENV === "development"
-        ? error.message
-        : undefined,
   });
 });
 
-// ========================================
-// 12. START SERVER
-// ========================================
+// --------------------------------------
+// START SERVER
+// --------------------------------------
 
 app.listen(PORT, () => {
-  console.log(`StockFlow API listening on port ${PORT}`);
-  console.log("Allowed frontend origins:", [
-    ...allowedOrigins,
-  ]);
+  console.log(`StockFlow API running on port ${PORT}`);
+  console.log("Authentication: DISABLED");
 });
