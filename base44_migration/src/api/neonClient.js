@@ -112,6 +112,7 @@ export const db = {
     SupplierCategory: createEntityApi("supplier_categories"),
     Product: createEntityApi("products"),
     ProductCategory: createEntityApi("product_categories"),
+    Customers: createEntityApi("customers"),
   },
 };
 ```
