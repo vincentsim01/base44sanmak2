@@ -30,7 +30,7 @@ const pool = new Pool({
 
 const allowedOrigins = (
   process.env.FRONTEND_ORIGIN ||
-  "http://localhost:5173,http://localhost:3001"
+  "http://localhost:5173,http://localhost:3001,https://base44sanmak2.vercel.app/"
 )
   .split(",")
   .map((origin) => origin.trim());
