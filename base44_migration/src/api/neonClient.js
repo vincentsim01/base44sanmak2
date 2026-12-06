@@ -1,7 +1,7 @@
 
 const API_URL = (
-  import.meta.env.VITE_API_URL ||
- "https://base44sanmak2.onrender.com/api/suppliers"
+  // import.meta.env.VITE_API_URL ||
+ "https://base44sanmak2.onrender.com"
 ).replace(/\/+$/, "");
 
 // ========================================
