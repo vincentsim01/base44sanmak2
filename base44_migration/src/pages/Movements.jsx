@@ -1,18 +1,47 @@
+
 import { useState } from "react";
-import { db } from "@/api/neonClient";
 import { useQuery } from "@tanstack/react-query";
+import { db } from "@/api/neonClient";
+
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Search, ArrowDownLeft, ArrowUpRight, RefreshCw, ArrowRightLeft, MapPin } from "lucide-react";
+
+import {
+  Search,
+  ArrowDownLeft,
+  ArrowUpRight,
+  RefreshCw,
+  ArrowRightLeft,
+  MapPin,
+} from "lucide-react";
+
 import { format } from "date-fns";
 import { formatPrice, useCurrency } from "@/lib/currency";
 
 const typeConfig = {
-  inbound: { icon: ArrowDownLeft, color: "bg-emerald-100 text-emerald-700", label: "Stock In" },
-  outbound: { icon: ArrowUpRight, color: "bg-blue-100 text-blue-700", label: "Stock Out" },
-  adjustment: { icon: RefreshCw, color: "bg-amber-100 text-amber-700", label: "Adjustment" }
+  inbound: {
+    icon: ArrowDownLeft,
+    color: "bg-emerald-100 text-emerald-700",
+    label: "Stock In",
+  },
+  outbound: {
+    icon: ArrowUpRight,
+    color: "bg-blue-100 text-blue-700",
+    label: "Stock Out",
+  },
+  adjustment: {
+    icon: RefreshCw,
+    color: "bg-amber-100 text-amber-700",
+    label: "Adjustment",
+  },
 };
 
 const purposeLabels = {
@@ -20,120 +49,187 @@ const purposeLabels = {
   discard: "Discard",
   return: "Return",
   transfer: "Transfer",
-  other: "Other"
+  other: "Other",
 };
 
 export default function Movements() {
-  const [search, setSearch] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
-  const currency = useCurrency();
 
-  const { data: movements = [], isLoading } = useQuery({
-    queryKey: ['movements'],
-    queryFn: () => db.entities.StockMovement.list('-created_date', 100)
+  const { currency } = useCurrency();
+
+  const {
+    data: movements = [],
+    isLoading,
+    error,
+  } = useQuery({
+    queryKey: ["movements"],
+    queryFn: () =>
+      db.entities.StockMovement.list({
+        sort: "-created_date",
+        limit: 100,
+      }),
   });
 
-  const filteredMovements = movements.filter(movement => {
-    const matchesSearch = movement.product_name?.toLowerCase().includes(search.toLowerCase()) ||
-                         movement.reference?.toLowerCase().includes(search.toLowerCase());
-    const matchesType = typeFilter === "all" || movement.type === typeFilter;
+  const filteredMovements = movements.filter((movement) => {
+    const search = searchTerm.toLowerCase();
+
+    const matchesSearch =
+      (movement.product_name || "").toLowerCase().includes(search) ||
+      (movement.reference || "").toLowerCase().includes(search) ||
+      (movement.notes || "").toLowerCase().includes(search);
+
+    const matchesType =
+      typeFilter === "all" || movement.type === typeFilter;
+
     return matchesSearch && matchesType;
   });
 
-  return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Stock Movements</h1>
-          <p className="text-slate-500 mt-1">Track all inventory changes</p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-4 mb-6">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <Input
-              placeholder="Search by product or reference..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-10"
-            />
-          </div>
-          <Select value={typeFilter} onValueChange={setTypeFilter}>
-            <SelectTrigger className="w-full sm:w-48">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Types</SelectItem>
-              <SelectItem value="inbound">Stock In</SelectItem>
-              <SelectItem value="outbound">Stock Out</SelectItem>
-              <SelectItem value="adjustment">Adjustment</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        {isLoading ? (
-          <div className="flex items-center justify-center py-16">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-slate-900"></div>
-          </div>
-        ) : filteredMovements.length === 0 ? (
-          <div className="text-center py-16">
-            <ArrowRightLeft className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-            <p className="text-slate-500">No stock movements found</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {filteredMovements.map(movement => {
-              const config = typeConfig[movement.type];
-              const Icon = config.icon;
-              return (
-                <Card key={movement.id} className="p-4 border-0 shadow-sm hover:shadow-md transition-all">
-                  <div className="flex items-center gap-4">
-                    <div className={`p-3 rounded-xl ${config.color}`}>
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-semibold text-slate-900">{movement.product_name}</p>
-                        <Badge variant="outline" className="text-xs">
-                          {config.label}
-                        </Badge>
-                        {movement.purpose && (
-                          <Badge variant="outline" className="text-xs">
-                            {purposeLabels[movement.purpose] || movement.purpose}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="text-sm text-slate-500 mt-1">
-                        {movement.reference || "No reference"} 
-                        {movement.notes && ` • ${movement.notes}`}
-                      </p>
-                      {movement.destination && (
-                        <p className="text-xs text-slate-400 mt-1 flex items-center gap-1">
-                          <MapPin className="w-3 h-3" />
-                          {movement.destination}
-                        </p>
-                      )}
-                    </div>
-                    <div className="text-right">
-                      <p className={`text-xl font-bold ${movement.quantity > 0 ? 'text-emerald-600' : 'text-blue-600'}`}>
-                        {movement.quantity > 0 ? '+' : ''}{movement.quantity}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {format(new Date(movement.created_date), "MMM d, yyyy 'at' h:mm a")}
-                      </p>
-                      {movement.purpose === "sale" && typeof movement.profit === "number" && (
-                        <p className={`text-xs font-medium mt-1 ${movement.profit >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-                          Profit: {formatPrice(movement.profit, currency.code)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        )}
+  if (isLoading) {
+    return (
+      <div className="p-6">
+        <p>Loading stock movements...</p>
       </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-6 text-red-600">
+        Failed to load stock movements: {error.message}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6 p-6">
+      <div>
+        <h1 className="text-2xl font-bold">Stock Movements</h1>
+        <p className="text-gray-500">
+          Track all incoming, outgoing, and adjusted stock.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-3 md:flex-row">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
+          <Input
+            placeholder="Search product, reference, or notes..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+
+        <Select value={typeFilter} onValueChange={setTypeFilter}>
+          <SelectTrigger className="w-full md:w-48">
+            <SelectValue placeholder="Filter movement" />
+          </SelectTrigger>
+
+          <SelectContent>
+            <SelectItem value="all">All Movements</SelectItem>
+            <SelectItem value="inbound">Stock In</SelectItem>
+            <SelectItem value="outbound">Stock Out</SelectItem>
+            <SelectItem value="adjustment">Adjustment</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <Card className="overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 text-left">
+              <tr>
+                <th className="p-4">Product</th>
+                <th className="p-4">Movement</th>
+                <th className="p-4">Quantity</th>
+                <th className="p-4">Purpose</th>
+                <th className="p-4">Destination</th>
+                <th className="p-4">Reference</th>
+                <th className="p-4">Date</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {filteredMovements.map((movement) => {
+                const config =
+                  typeConfig[movement.type] || typeConfig.adjustment;
+
+                const Icon = config.icon;
+
+                return (
+                  <tr key={movement.id} className="border-t">
+                    <td className="p-4">
+                      <p className="font-medium">
+                        {movement.product_name || "Unknown product"}
+                      </p>
+                    </td>
+
+                    <td className="p-4">
+                      <Badge className={config.color}>
+                        <Icon className="mr-1 h-3 w-3" />
+                        {config.label}
+                      </Badge>
+                    </td>
+
+                    <td className="p-4 font-semibold">
+                      {movement.quantity ?? 0}
+                    </td>
+
+                    <td className="p-4">
+                      {purposeLabels[movement.purpose] ||
+                        movement.purpose ||
+                        "-"}
+                    </td>
+
+                    <td className="p-4">
+                      {movement.destination ? (
+                        <span className="flex items-center gap-1">
+                          <MapPin className="h-3 w-3" />
+                          {movement.destination}
+                        </span>
+                      ) : (
+                        "-"
+                      )}
+                    </td>
+
+                    <td className="p-4">
+                      {movement.reference || "-"}
+                    </td>
+
+                    <td className="p-4">
+                      {movement.created_date &&
+                      !Number.isNaN(
+                        new Date(movement.created_date).getTime()
+                      )
+                        ? format(
+                            new Date(movement.created_date),
+                            "dd MMM yyyy"
+                          )
+                        : "-"}
+                    </td>
+                  </tr>
+                );
+              })}
+
+              {filteredMovements.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="p-8 text-center text-gray-500"
+                  >
+                    No stock movements found.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <p className="text-sm text-gray-500">
+        Showing {filteredMovements.length} stock movements.
+      </p>
     </div>
   );
 }
