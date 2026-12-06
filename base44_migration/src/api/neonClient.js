@@ -1,5 +1,6 @@
 ```javascript
-const API_URL = "https://base44sanmak2.onrender.com";
+const API_URL =
+  import.meta.env.VITE_API_URL || "https://base44sanmak2.onrender.com";
 
 console.log("StockFlow API URL:", API_URL);
 
@@ -112,7 +113,7 @@ export const db = {
     SupplierCategory: createEntityApi("supplier_categories"),
     Product: createEntityApi("products"),
     ProductCategory: createEntityApi("product_categories"),
-    Customers: createEntityApi("customers"),
+    Customer: createEntityApi("customers"),
   },
 };
 ```

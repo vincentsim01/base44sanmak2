@@ -30,10 +30,10 @@ const pool = new Pool({
 
 const allowedOrigins = (
   process.env.FRONTEND_ORIGIN ||
-  "http://localhost:5173,http://localhost:3001,https://base44sanmak2.vercel.app/"
+  "http://localhost:5173,http://localhost:3001,https://base44sanmak2.vercel.app"
 )
   .split(",")
-  .map((origin) => origin.trim());
+  .map((origin) => origin.trim().replace(/\/+$/, ""));
 
 app.use(
   cors({
@@ -90,6 +90,22 @@ const TABLES = {
     "created_date",
     "updated_date",
     "created_by_id",
+  ],
+
+  customers: [
+  "id",
+  "name",
+  "email",
+  "phone",
+  "company",
+  "address",
+  "customer_type",
+  "status",
+  "notes",
+  "is_favourite",
+  "created_date",
+  "updated_date",
+  "created_by_id",
   ],
 
   supplier_categories: [
