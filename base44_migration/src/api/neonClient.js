@@ -107,5 +107,6 @@ export const db = {
     Product: createEntityApi("products"),
     ProductCategory: createEntityApi("product_categories"),
     Customer: createEntityApi("customers"),
+    StockMovement: createEntityApi("stock_movements"),
   },
 };

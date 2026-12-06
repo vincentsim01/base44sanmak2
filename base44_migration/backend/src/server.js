@@ -135,6 +135,21 @@ const TABLES = {
     "updated_date",
     "created_by_id",
   ],
+  stock_movements: [
+  "id",
+  "product_id",
+  "product_name",
+  "movement_type",
+  "quantity",
+  "previous_quantity",
+  "new_quantity",
+  "reference",
+  "notes",
+  "warehouse_location",
+  "created_date",
+  "updated_date",
+  "created_by_id",
+],
 
   product_categories: [
     "id",
