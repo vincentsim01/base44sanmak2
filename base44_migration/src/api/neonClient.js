@@ -1,5 +1,4 @@
-
-
+```javascript
 const API_URL = "https://base44sanmak2.onrender.com";
 
 console.log("StockFlow API URL:", API_URL);
@@ -7,9 +6,6 @@ console.log("StockFlow API URL:", API_URL);
 // --------------------------------------
 // CENTRAL API REQUEST FUNCTION
 // --------------------------------------
-
-// Authentication is disabled.
-// No JWT token or Authorization header is sent.
 
 export async function apiRequest(path, options = {}) {
   const response = await fetch(`${API_URL}${path}`, {
@@ -49,6 +45,11 @@ export async function apiRequest(path, options = {}) {
 
 function createEntityApi(endpoint) {
   return {
+    // GET ALL RECORDS
+    getAll: () =>
+      apiRequest(`/api/${endpoint}`),
+
+    // GET RECORDS WITH FILTERS / SORT / LIMIT
     list: (options = {}) => {
       const params = new URLSearchParams();
 
@@ -71,26 +72,31 @@ function createEntityApi(endpoint) {
       );
     },
 
+    // GET ONE RECORD
     get: (id) =>
       apiRequest(`/api/${endpoint}/${id}`),
 
+    // CREATE RECORD
     create: (data) =>
       apiRequest(`/api/${endpoint}`, {
         method: "POST",
         body: JSON.stringify(data),
       }),
 
+    // UPDATE RECORD
     update: (id, data) =>
       apiRequest(`/api/${endpoint}/${id}`, {
         method: "PATCH",
         body: JSON.stringify(data),
       }),
 
+    // DELETE RECORD
     delete: (id) =>
       apiRequest(`/api/${endpoint}/${id}`, {
         method: "DELETE",
       }),
 
+    // COUNT RECORDS
     count: () =>
       apiRequest(`/api/${endpoint}/count`),
   };
@@ -102,16 +108,10 @@ function createEntityApi(endpoint) {
 
 export const db = {
   entities: {
-    // SUPPLIERS
     Supplier: createEntityApi("suppliers"),
-
-    // SUPPLIER CATEGORIES
     SupplierCategory: createEntityApi("supplier_categories"),
-
-    // PRODUCTS
     Product: createEntityApi("products"),
-
-    // PRODUCT CATEGORIES
     ProductCategory: createEntityApi("product_categories"),
   },
 };
+```
