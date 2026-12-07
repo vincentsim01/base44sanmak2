@@ -71,6 +71,7 @@ export const db = {
     ProductCategory: createEntity("product_categories"),
     Supplier: createEntity("suppliers"),
     SupplierCategory: createEntity("supplier_categories"),
+    Customer: createEntity("customers"),
     StockMovement: createEntity("stock_movements"),
   },
 };

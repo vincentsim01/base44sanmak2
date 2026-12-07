@@ -42,11 +42,12 @@ export default function StockMovementForm({ open, onOpenChange, product, type, o
     enabled: open && !!product?.id
   });
 
-  const { data: customers = [] } = useQuery({
+  const { data: customers = [], isLoading: customersLoading, isError: customersError, error: customerError, refetch: refetchCustomers } = useQuery({
     queryKey: ["customers"],
     queryFn: () => db.entities.Customer.list(),
     enabled: open && !isInbound
   });
+  const activeCustomers = customers.filter(c => c.status === "active");
 
   useEffect(() => {
     if (open) {
@@ -188,7 +189,7 @@ const handleSubmit = async (e) => {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {isInbound ? (
@@ -244,7 +245,10 @@ const handleSubmit = async (e) => {
             <div className="space-y-4">
               <div>
                 <Label>Purpose</Label>
-                <Select value={purpose} onValueChange={setPurpose}>
+                <Select value={purpose} onValueChange={(value) => {
+                  setPurpose(value);
+                  if (value !== "sale") setCustomerId("");
+                }}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -282,17 +286,27 @@ const handleSubmit = async (e) => {
                   </div>
 
                   <div>
-                    <Label>Customer</Label>
-                    <Select value={customerId} onValueChange={setCustomerId}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select a customer..." />
+                    <Label htmlFor="stock-out-customer">Customer</Label>
+                    <Select value={customerId} onValueChange={setCustomerId} disabled={customersLoading || customersError || activeCustomers.length === 0}>
+                      <SelectTrigger id="stock-out-customer">
+                        <SelectValue placeholder={customersLoading ? "Loading customers..." : "Select a customer..."} />
                       </SelectTrigger>
                       <SelectContent>
-                        {customers.filter(c => c.status === "active").map(c => (
+                        {activeCustomers.map(c => (
                           <SelectItem key={c.id} value={c.id}>{c.name}{c.company ? ` — ${c.company}` : ""}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
+                    {customersError ? (
+                      <div role="alert" className="text-sm text-red-600 mt-1">
+                        <p>Could not load customers: {customerError.message}</p>
+                        <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => refetchCustomers()}>
+                          Retry
+                        </Button>
+                      </div>
+                    ) : !customersLoading && activeCustomers.length === 0 ? (
+                      <p className="text-sm text-slate-500 mt-1">No active customers found.</p>
+                    ) : null}
                   </div>
                 </div>
               )}
