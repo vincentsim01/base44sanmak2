@@ -1,4 +1,4 @@
-
+\
 const API_URL =
   import.meta.env.VITE_API_URL ||
   "https://base44sanmak2.onrender.com";
@@ -90,9 +90,6 @@ function createEntityApi(endpoint) {
       apiRequest(`/api/${endpoint}/${id}`, {
         method: "DELETE",
       }),
-
-    count: () =>
-      apiRequest(`/api/${endpoint}/count`),
   };
 }
 
