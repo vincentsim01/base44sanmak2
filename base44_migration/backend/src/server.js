@@ -3,6 +3,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import pg from "pg";
+import { randomUUID } from "node:crypto";
 
 const { Pool } = pg;
 
@@ -392,150 +393,186 @@ app.post("/api/:table", async (req, res) => {
   // STOCK MOVEMENT: ATOMIC STOCK UPDATE
   // --------------------------------------
 
-  if (table === "stock_movements") {
-    const client = await pool.connect();
 
-    try {
-      const {
+if (table === "stock_movements") {
+  const client = await pool.connect();
+
+  try {
+    const {
+      id,
+      product_id,
+      product_name,
+      type,
+      quantity,
+      reference,
+      supplier_id,
+      supplier_name,
+      customer_id,
+      customer_name,
+      unit_price,
+      purpose,
+      destination,
+      sale_price,
+      purchase_price,
+      profit,
+      notes,
+      created_by_id,
+    } = req.body;
+
+    // 1. Validate movement data
+    if (!product_id) {
+      return res.status(400).json({
+        message: "Product ID is required",
+      });
+    }
+
+    if (!["inbound", "outbound"].includes(type)) {
+      return res.status(400).json({
+        message: "Movement type must be inbound or outbound",
+      });
+    }
+
+    const amount = Math.abs(Number(quantity));
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({
+        message: "Quantity must be greater than zero",
+      });
+    }
+
+    // 2. Start transaction
+    await client.query("BEGIN");
+
+    // 3. Lock product row to prevent simultaneous stock updates
+    const productResult = await client.query(
+      `SELECT id, name, quantity
+       FROM products
+       WHERE id = $1
+       FOR UPDATE`,
+      [product_id]
+    );
+
+    if (productResult.rows.length === 0) {
+      await client.query("ROLLBACK");
+
+      return res.status(404).json({
+        message: "Product not found",
+      });
+    }
+
+    const product = productResult.rows[0];
+
+    const previousQuantity = Number(product.quantity || 0);
+
+    // 4. Calculate new stock quantity
+    const signedQuantity =
+      type === "inbound" ? amount : -amount;
+
+    const newQuantity = previousQuantity + signedQuantity;
+
+    // 5. Prevent negative inventory
+    if (newQuantity < 0) {
+      await client.query("ROLLBACK");
+
+      return res.status(400).json({
+        message: `Insufficient stock. Available: ${previousQuantity}`,
+      });
+    }
+
+    // 6. Update product quantity
+    await client.query(
+      `UPDATE products
+       SET quantity = $1,
+           status = $2,
+           updated_date = NOW()
+       WHERE id = $3`,
+      [
+        newQuantity,
+        newQuantity <= 0 ? "out_of_stock" : "active",
+        product_id,
+      ]
+    );
+
+    // 7. Insert stock movement using your ACTUAL database columns
+    const movementResult = await client.query(
+      `INSERT INTO stock_movements (
+        id,
         product_id,
         product_name,
         type,
-        movement_type,
         quantity,
         reference,
+        supplier_id,
+        supplier_name,
+        customer_id,
+        customer_name,
+        unit_price,
+        purpose,
+        destination,
+        sale_price,
+        purchase_price,
+        profit,
         notes,
-      } = req.body;
+        created_date,
+        updated_date,
+        created_by_id
+      )
+      VALUES (
+        $1, $2, $3, $4, $5,
+        $6, $7, $8, $9, $10,
+        $11, $12, $13, $14, $15,
+        $16, $17, NOW(), NOW(), $18
+      )
+      RETURNING *`,
+      [
+        id || randomUUID(),
+        product_id,
+        product_name || product.name,
+        type,
+        signedQuantity,
+        reference || null,
+        supplier_id || null,
+        supplier_name || null,
+        customer_id || null,
+        customer_name || null,
+        unit_price ?? null,
+        purpose || null,
+        destination || null,
+        sale_price ?? null,
+        purchase_price ?? null,
+        profit ?? null,
+        notes || null,
+        created_by_id || null,
+      ]
+    );
 
-      const movementType = movement_type || type;
+    // 8. Commit both changes
+    await client.query("COMMIT");
 
-      if (!product_id) {
-        return res.status(400).json({
-          message: "Product ID is required",
-        });
-      }
+    return res.status(201).json({
+      message: "Stock movement recorded successfully",
+      movement: movementResult.rows[0],
+      product: {
+        ...product,
+        quantity: newQuantity,
+      },
+    });
 
-      if (!["inbound", "outbound"].includes(movementType)) {
-        return res.status(400).json({
-          message: "Movement type must be inbound or outbound",
-        });
-      }
+  } catch (error) {
+    await client.query("ROLLBACK");
 
-      const amount = Math.abs(Number(quantity));
+    console.error("Stock movement error:", error);
 
-      if (!Number.isFinite(amount) || amount <= 0) {
-        return res.status(400).json({
-          message: "Quantity must be greater than zero",
-        });
-      }
+    return res.status(500).json({
+      message: "Could not record stock movement",
+      error: error.message,
+    });
 
-      await client.query("BEGIN");
-
-      // Lock product row to prevent simultaneous stock updates
-      const productResult = await client.query(
-        `SELECT * FROM products WHERE id = $1 FOR UPDATE`,
-        [product_id]
-      );
-
-      if (productResult.rows.length === 0) {
-        await client.query("ROLLBACK");
-
-        return res.status(404).json({
-          message: "Product not found",
-        });
-      }
-
-      const product = productResult.rows[0];
-
-      const previousQuantity = Number(product.quantity || 0);
-
-      // Stock In = positive
-      // Stock Out = negative
-      const signedQuantity =
-        movementType === "inbound" ? amount : -amount;
-
-      const newQuantity = previousQuantity + signedQuantity;
-
-      if (newQuantity < 0) {
-        await client.query("ROLLBACK");
-
-        return res.status(400).json({
-          message: "Insufficient stock",
-          available: previousQuantity,
-          requested: amount,
-        });
-      }
-
-      // 1. Update product quantity
-      const updatedProduct = await client.query(
-        `
-          UPDATE products
-          SET
-            quantity = $1,
-            status = $2,
-            updated_date = CURRENT_TIMESTAMP
-          WHERE id = $3
-          RETURNING *
-        `,
-        [
-          newQuantity,
-          newQuantity <= 0 ? "out_of_stock" : "active",
-          product_id,
-        ]
-      );
-
-      // 2. Save stock movement history
-      const movementResult = await client.query(
-        `
-          INSERT INTO stock_movements (
-            product_id,
-            product_name,
-            movement_type,
-            quantity,
-            previous_quantity,
-            new_quantity,
-            reference,
-            notes,
-            created_date,
-            updated_date
-          )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-          RETURNING *
-        `,
-        [
-          product_id,
-          product_name || product.name,
-          movementType,
-          signedQuantity,
-          previousQuantity,
-          newQuantity,
-          reference || null,
-          notes || null,
-        ]
-      );
-
-      // 3. Commit both changes together
-      await client.query("COMMIT");
-
-      return res.status(201).json({
-        message: "Stock movement recorded successfully",
-        movement: movementResult.rows[0],
-        product: updatedProduct.rows[0],
-      });
-
-    } catch (error) {
-      await client.query("ROLLBACK");
-
-      console.error("Stock movement error:", error);
-
-      return res.status(500).json({
-        message: "Could not record stock movement",
-        error: error.message,
-      });
-
-    } finally {
-      client.release();
-    }
+  } finally {
+    client.release();
   }
+}
+
 
   // --------------------------------------
   // NORMAL CREATE FOR OTHER TABLES

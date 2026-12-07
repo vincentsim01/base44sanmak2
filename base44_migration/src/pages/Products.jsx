@@ -60,22 +60,14 @@ export default function Products() {
 
 const createMovement = useMutation({
   mutationFn: async (movementData) => {
-    // Backend handles BOTH:
-    // 1. Creating the stock movement
-    // 2. Updating product quantity
-
-    return await db.entities.StockMovement.create(
-      movementData
-    );
+    return await db.entities.StockMovement.create(movementData);
   },
 
   onSuccess: () => {
-    // Refresh product inventory
     queryClient.invalidateQueries({
       queryKey: ["products"],
     });
 
-    // Refresh stock movement history
     queryClient.invalidateQueries({
       queryKey: ["movements"],
     });
