@@ -28,7 +28,11 @@ export default function Suppliers() {
   const [editingSupplier, setEditingSupplier] = useState(null);
 
   // Fetch suppliers
-  const { data: suppliers = [], isLoading: suppliersLoading } = useQuery({
+  const {
+    data: suppliers = [],
+    isLoading: suppliersLoading,
+    error: suppliersError,
+  } = useQuery({
     queryKey: ["suppliers"],
     queryFn: () =>
       db.entities.Supplier.list({
@@ -42,6 +46,15 @@ export default function Suppliers() {
     queryFn: () => db.entities.SupplierCategory.list(),
   });
 
+  // Close form and reset editing supplier
+  const closeForm = (open) => {
+    setFormOpen(open);
+
+    if (!open) {
+      setEditingSupplier(null);
+    }
+  };
+
   // Create supplier
   const createMutation = useMutation({
     mutationFn: (data) => db.entities.Supplier.create(data),
@@ -49,8 +62,8 @@ export default function Suppliers() {
       await queryClient.invalidateQueries({
         queryKey: ["suppliers"],
       });
-      setFormOpen(false);
-      setEditingSupplier(null);
+
+      closeForm(false);
     },
   });
 
@@ -62,18 +75,19 @@ export default function Suppliers() {
       await queryClient.invalidateQueries({
         queryKey: ["suppliers"],
       });
-      setFormOpen(false);
-      setEditingSupplier(null);
+
+      closeForm(false);
     },
   });
 
   // Delete supplier
   const deleteMutation = useMutation({
     mutationFn: (id) => db.entities.Supplier.delete(id),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
         queryKey: ["suppliers"],
-      }),
+      });
+    },
   });
 
   // Save supplier
@@ -98,6 +112,21 @@ export default function Suppliers() {
   const handleEdit = (supplier) => {
     setEditingSupplier(supplier);
     setFormOpen(true);
+  };
+
+  // Delete supplier
+  const handleDelete = async (supplier) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete ${supplier.name}?`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      await deleteMutation.mutateAsync(supplier.id);
+    } catch (error) {
+      alert(error.message || "Failed to delete supplier.");
+    }
   };
 
   // Filter suppliers
@@ -125,6 +154,7 @@ export default function Suppliers() {
 
   return (
     <div className="space-y-6">
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -144,6 +174,7 @@ export default function Suppliers() {
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+
           <Input
             placeholder="Search suppliers..."
             value={search}
@@ -185,11 +216,19 @@ export default function Suppliers() {
         <p className="text-sm text-muted-foreground">
           Loading suppliers...
         </p>
+      ) : suppliersError ? (
+        <p className="text-sm text-red-500">
+          Failed to load suppliers: {suppliersError.message}
+        </p>
       ) : filteredSuppliers.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center">
             <Truck className="w-10 h-10 mx-auto mb-3 text-muted-foreground" />
-            <p className="font-medium">No suppliers found</p>
+
+            <p className="font-medium">
+              No suppliers found
+            </p>
+
             <p className="text-sm text-muted-foreground mt-1">
               Add a supplier to get started.
             </p>
@@ -200,6 +239,7 @@ export default function Suppliers() {
           {filteredSuppliers.map((supplier) => (
             <Card key={supplier.id}>
               <CardContent className="p-5 space-y-4">
+
                 <div className="flex justify-between items-start gap-3">
                   <div>
                     <h3 className="font-semibold">
@@ -262,20 +302,13 @@ export default function Suppliers() {
                       size="icon"
                       variant="destructive"
                       disabled={deleteMutation.isPending}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `Delete ${supplier.name}?`
-                          )
-                        ) {
-                          deleteMutation.mutate(supplier.id);
-                        }
-                      }}
+                      onClick={() => handleDelete(supplier)}
                     >
                       <Trash2 className="w-4 h-4" />
                     </Button>
                   </div>
                 </div>
+
               </CardContent>
             </Card>
           ))}
@@ -285,12 +318,13 @@ export default function Suppliers() {
       {/* Supplier form */}
       <SupplierForm
         open={formOpen}
-        onOpenChange={setFormOpen}
+        onOpenChange={closeForm}
         supplier={editingSupplier}
         categories={categories}
         onSave={handleSave}
         isSaving={isSaving}
       />
+
     </div>
   );
 }

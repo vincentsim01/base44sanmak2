@@ -37,10 +37,9 @@ export default function SupplierForm({
   onSave,
   isSaving = false,
 }) {
-  const [form, setForm] = useState(initialForm);
+  const [form, setForm] = useState({ ...initialForm });
 
-  // Load supplier data when editing.
-  // Reset form when creating a new supplier.
+  // Load existing supplier or reset form
   useEffect(() => {
     if (supplier) {
       setForm({
@@ -48,12 +47,14 @@ export default function SupplierForm({
         ...supplier,
         name: supplier.name || "",
         category: supplier.category || "",
+        is_favourite: Boolean(supplier.is_favourite),
       });
     } else {
-      setForm(initialForm);
+      setForm({ ...initialForm });
     }
   }, [supplier, open]);
 
+  // Update form fields
   const handleChange = (field, value) => {
     setForm((previous) => ({
       ...previous,
@@ -61,19 +62,30 @@ export default function SupplierForm({
     }));
   };
 
+  // Submit form
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (isSaving) return;
 
     if (!form.name.trim()) {
       alert("Supplier name is required.");
       return;
     }
 
+    const supplierData = {
+      ...form,
+      name: form.name.trim(),
+      email: form.email.trim(),
+      phone: form.phone.trim(),
+      contact_name: form.contact_name.trim(),
+      address: form.address.trim(),
+      website: form.website.trim(),
+      notes: form.notes.trim(),
+    };
+
     try {
-      await onSave({
-        ...form,
-        name: form.name.trim(),
-      });
+      await onSave(supplierData);
     } catch (error) {
       alert(error.message || "Failed to save supplier.");
     }
@@ -82,6 +94,7 @@ export default function SupplierForm({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+
         <DialogHeader>
           <DialogTitle>
             {supplier ? "Edit Supplier" : "Add Supplier"}
@@ -89,8 +102,10 @@ export default function SupplierForm({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+
           {/* Name and type */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
             <div className="space-y-2">
               <Label>Supplier Name *</Label>
               <Input
@@ -116,10 +131,12 @@ export default function SupplierForm({
                 <option value="vendor">Vendor</option>
               </select>
             </div>
+
           </div>
 
           {/* Contact details */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
             <div className="space-y-2">
               <Label>Contact Person</Label>
               <Input
@@ -164,6 +181,7 @@ export default function SupplierForm({
                 placeholder="https://example.com"
               />
             </div>
+
           </div>
 
           {/* Address */}
@@ -180,6 +198,7 @@ export default function SupplierForm({
 
           {/* Category and payment terms */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
             <div className="space-y-2">
               <Label>Category</Label>
               <select
@@ -218,6 +237,7 @@ export default function SupplierForm({
                 <option value="net_60">Net 60</option>
               </select>
             </div>
+
           </div>
 
           {/* Status */}
@@ -245,6 +265,7 @@ export default function SupplierForm({
                 handleChange("is_favourite", e.target.checked)
               }
             />
+
             <Label htmlFor="is_favourite">
               Favourite supplier
             </Label>
@@ -262,7 +283,9 @@ export default function SupplierForm({
             />
           </div>
 
+          {/* Actions */}
           <DialogFooter>
+
             <Button
               type="button"
               variant="outline"
@@ -272,14 +295,19 @@ export default function SupplierForm({
               Cancel
             </Button>
 
-            <Button type="submit" disabled={isSaving}>
+            <Button
+              type="submit"
+              disabled={isSaving}
+            >
               {isSaving
                 ? "Saving..."
                 : supplier
                 ? "Update Supplier"
                 : "Create Supplier"}
             </Button>
+
           </DialogFooter>
+
         </form>
       </DialogContent>
     </Dialog>
