@@ -37,7 +37,7 @@ export default function Dashboard() {
     queryFn: () => db.entities.Supplier.list()
   });
 
-  const totalItems = products.reduce((sum, p) => sum + (p.quantity || 0), 0);
+  const totalItems = products.reduce((sum, p) => sum + Number(p.quantity || 0), 0);
   const totalValue = products.reduce((sum, p) => sum + ((p.quantity || 0) * (p.unit_price || 0)), 0);
   const lowStockCount = products.filter(p => p.quantity <= p.min_stock_level && p.status === 'active').length;
   const activeProducts = products.filter(p => p.status === 'active').length;
@@ -208,7 +208,7 @@ export default function Dashboard() {
           />
           <StatsCard
             title="Total Items"
-            value={totalItems.toLocaleString()}
+            value={totalItems.toLocaleString(undefined, { maximumFractionDigits: 3 })}
             subtitle="Units in stock"
             icon={TrendingUp}
           />

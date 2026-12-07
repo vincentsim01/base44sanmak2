@@ -2,6 +2,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ArrowDownLeft, ArrowUpRight, RefreshCw } from "lucide-react";
 import { format } from "date-fns";
+import { formatQuantity } from "./formatQuantity";
 
 const typeConfig = {
   inbound: { icon: ArrowDownLeft, color: "bg-emerald-100 text-emerald-700", label: "In" },
@@ -34,7 +35,7 @@ export default function RecentMovements({ movements }) {
                   </div>
                   <div className="text-right">
                     <p className={`font-semibold ${movement.type === 'outbound' ? 'text-blue-600' : 'text-emerald-600'}`}>
-                      {movement.type === 'outbound' ? '-' : '+'}{Math.abs(movement.quantity)}
+                      {movement.type === 'outbound' ? '-' : '+'}{formatQuantity(Math.abs(movement.quantity))}
                     </p>
                     <p className="text-xs text-slate-500">{format(new Date(movement.created_date), "MMM d")}</p>
                   </div>

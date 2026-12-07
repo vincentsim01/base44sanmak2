@@ -3,6 +3,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { formatPrice } from "@/lib/currency";
 import { useCurrency } from "@/lib/currency";
 import { Trophy } from "lucide-react";
+import { formatQuantity } from "./formatQuantity";
 
 export default function TopProducts({ transactions }) {
   const currency = useCurrency();
@@ -13,7 +14,7 @@ export default function TopProducts({ transactions }) {
       (t.items || []).forEach(item => {
         if (!item.product_name) return;
         if (!map[item.product_name]) map[item.product_name] = { name: item.product_name, qty: 0, revenue: 0 };
-        map[item.product_name].qty += item.quantity || 0;
+        map[item.product_name].qty += Number(item.quantity || 0);
         map[item.product_name].revenue += (item.quantity || 0) * (item.unit_price || 0);
       });
     });
@@ -40,7 +41,7 @@ export default function TopProducts({ transactions }) {
                       {p.name}
                     </span>
                     <span className={`shrink-0 text-xs ${isBest ? "text-amber-700 font-semibold" : "text-slate-500"}`}>
-                      {formatPrice(p.revenue, currency.code)} · {p.qty} units
+                      {formatPrice(p.revenue, currency.code)} · {formatQuantity(p.qty)} units
                     </span>
                   </div>
                   <div className="h-2 bg-slate-100 rounded-full overflow-hidden">

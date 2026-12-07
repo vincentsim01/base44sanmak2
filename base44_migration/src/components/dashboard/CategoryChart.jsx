@@ -1,5 +1,6 @@
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from "recharts";
+import { formatQuantity } from "./formatQuantity";
 
 const COLORS = ['#0f172a', '#334155', '#64748b', '#94a3b8', '#cbd5e1', '#e2e8f0', '#f1f5f9', '#f8fafc'];
 
@@ -17,7 +18,7 @@ const categoryLabels = {
 export default function CategoryChart({ products }) {
   const categoryData = products.reduce((acc, product) => {
     const category = product.category || 'other';
-    acc[category] = (acc[category] || 0) + (product.quantity || 0);
+    acc[category] = (acc[category] || 0) + Number(product.quantity || 0);
     return acc;
   }, {});
 
@@ -62,6 +63,7 @@ export default function CategoryChart({ products }) {
                 ))}
               </Pie>
               <Tooltip
+                formatter={formatQuantity}
                 contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}
               />
               <Legend />

@@ -1,6 +1,7 @@
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { AlertTriangle } from "lucide-react";
+import { formatQuantity } from "./formatQuantity";
 
 export default function LowStockAlert({ products }) {
   const lowStockProducts = products.filter(p => p.quantity <= p.min_stock_level && p.status === 'active');
@@ -39,8 +40,8 @@ export default function LowStockAlert({ products }) {
                 <p className="text-xs text-slate-500">SKU: {product.sku}</p>
               </div>
               <div className="text-right">
-                <p className="text-lg font-semibold text-red-600">{product.quantity}</p>
-                <p className="text-xs text-slate-500">Min: {product.min_stock_level}</p>
+                <p className="text-lg font-semibold text-red-600">{formatQuantity(product.quantity)}</p>
+                <p className="text-xs text-slate-500">Min: {formatQuantity(product.min_stock_level)}</p>
               </div>
             </div>
           ))}
