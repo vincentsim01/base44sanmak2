@@ -4,6 +4,7 @@ import express from "express";
 import cors from "cors";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
+import { updateStockMovement } from "./updateStockMovement.js";
 
 const { Pool } = pg;
 
@@ -660,6 +661,22 @@ app.patch("/api/:table/:id", async (req, res) => {
     return res.status(404).json({
       message: "Table not found",
     });
+  }
+
+  if (table === "stock_movements") {
+    let client;
+    try {
+      client = await pool.connect();
+      const movement = await updateStockMovement(client, id, req.body);
+      return res.json(movement);
+    } catch (error) {
+      if (!error.status) console.error("Stock movement update error:", error);
+      return res.status(error.status || 500).json({
+        message: error.status ? error.message : "Could not update stock movement",
+      });
+    } finally {
+      if (client) client.release();
+    }
   }
 
   try {

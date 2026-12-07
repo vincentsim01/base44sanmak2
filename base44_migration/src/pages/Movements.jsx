@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { db } from "@/api/neonClient";
 
 import { Input } from "@/components/ui/input";
@@ -13,18 +13,19 @@ import {
 } from "@/components/ui/select";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import MovementEditForm from "@/components/products/MovementEditForm";
 
 import {
   Search,
   ArrowDownLeft,
   ArrowUpRight,
   RefreshCw,
-  ArrowRightLeft,
   MapPin,
+  Pencil,
 } from "lucide-react";
 
 import { format } from "date-fns";
-import { formatPrice, useCurrency } from "@/lib/currency";
 
 const typeConfig = {
   inbound: {
@@ -55,8 +56,18 @@ const purposeLabels = {
 export default function Movements() {
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
-
-  const { currency } = useCurrency();
+  const [editingMovement, setEditingMovement] = useState(null);
+  const queryClient = useQueryClient();
+  const updateMovement = useMutation({
+    mutationFn: ({ id, data }) => db.entities.StockMovement.update(id, data),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["movements"] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+      ]);
+      setEditingMovement(null);
+    },
+  });
 
   const {
     data: movements = [],
@@ -149,6 +160,7 @@ export default function Movements() {
                 <th className="p-4">Destination</th>
                 <th className="p-4">Reference</th>
                 <th className="p-4">Date</th>
+                <th className="p-4">Actions</th>
               </tr>
             </thead>
 
@@ -218,6 +230,11 @@ export default function Movements() {
                           )
                         : "-"}
                     </td>
+                    <td className="p-4">
+                      <Button type="button" variant="outline" size="sm" onClick={() => setEditingMovement(movement)} aria-label={`Edit movement for ${movement.product_name || "product"}`}>
+                        <Pencil className="h-4 w-4 mr-1" /> Edit
+                      </Button>
+                    </td>
                   </tr>
                 );
               })}
@@ -225,7 +242,7 @@ export default function Movements() {
               {filteredMovements.length === 0 && (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={10}
                     className="p-8 text-center text-gray-500"
                   >
                     No stock movements found.
@@ -240,6 +257,15 @@ export default function Movements() {
       <p className="text-sm text-gray-500">
         Showing {filteredMovements.length} stock movements.
       </p>
+      {editingMovement && (
+        <MovementEditForm
+          key={editingMovement.id}
+          movement={editingMovement}
+          onClose={() => setEditingMovement(null)}
+          onSave={(data) => updateMovement.mutateAsync({ id: editingMovement.id, data })}
+          isSaving={updateMovement.isPending}
+        />
+      )}
     </div>
   );
 }

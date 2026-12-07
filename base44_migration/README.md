@@ -22,6 +22,8 @@ Terminal 1 (API): `cd backend && npm run dev`
 Terminal 2 (frontend): `npm run dev`
 Open http://localhost:5173.
 
+On Stock Movements, use Edit to change a movement. Product, type, and quantity changes update current inventory atomically; changes that would make stock negative are rejected. The recorded date remains unchanged.
+
 The first account registered becomes the administrator; later registrations are standard users. Sign in is local JWT authentication. Do not expose the API publicly until you have reviewed registration policy and authorization rules.
 
 For local development only, set `ENABLE_AUTH_BYPASS=true` in `backend/.env` to let the temporary frontend admin access API data without signing in. The bypass is disabled whenever `NODE_ENV=production`; never expose the API while it is enabled.

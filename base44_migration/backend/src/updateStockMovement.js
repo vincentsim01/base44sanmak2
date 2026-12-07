@@ -1,0 +1,131 @@
+const editableFields = [
+  "reference", "notes", "supplier_id", "supplier_name", "customer_id",
+  "customer_name", "unit_price", "purpose", "destination", "sale_price",
+  "purchase_price",
+];
+const numericFields = ["unit_price", "sale_price", "purchase_price"];
+const purposes = ["sale", "discard", "return", "transfer", "other"];
+const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
+function invalid(message, status = 400) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function numericValue(value, label) {
+  if ((typeof value !== "string" && typeof value !== "number") ||
+      !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(String(value).trim()) ||
+      !Number.isFinite(Number(value))) {
+    throw invalid(`${label} must be a valid number`);
+  }
+  return String(value).trim();
+}
+
+function signedQuantity(type, value) {
+  const quantity = numericValue(value, "Quantity");
+  if (Number(quantity) === 0) throw invalid("Quantity must not be zero");
+  if (type === "adjustment") return quantity;
+  const magnitude = quantity.replace(/^[+-]/, "");
+  return type === "outbound" ? `-${magnitude}` : magnitude;
+}
+
+export async function updateStockMovement(client, id, updates) {
+  if (!updates || typeof updates !== "object" || Array.isArray(updates)) {
+    throw invalid("Movement data is required");
+  }
+
+  await client.query("BEGIN");
+  try {
+    const result = await client.query(
+      "SELECT * FROM stock_movements WHERE id = $1 FOR UPDATE", [id]
+    );
+    if (!result.rows.length) throw invalid("Stock movement not found", 404);
+    const current = result.rows[0];
+    const productId = has(updates, "product_id") ? updates.product_id : current.product_id;
+    const type = has(updates, "type") ? updates.type : current.type;
+    if (typeof productId !== "string" || !productId.trim()) throw invalid("Product is required");
+    if (!["inbound", "outbound", "adjustment"].includes(type)) throw invalid("Invalid movement type");
+    if (has(updates, "quantity") && type !== "adjustment" &&
+        Number(numericValue(updates.quantity, "Quantity")) <= 0) {
+      throw invalid("Stock In and Stock Out quantities must be positive");
+    }
+
+    const oldQuantity = signedQuantity(current.type, current.quantity);
+    const quantity = signedQuantity(type, has(updates, "quantity") ? updates.quantity : current.quantity);
+    const data = {};
+    for (const field of editableFields) {
+      if (!has(updates, field)) continue;
+      const value = updates[field];
+      if (numericFields.includes(field)) {
+        data[field] = value === null || value === "" ? null : numericValue(value, field);
+        if (data[field] !== null && Number(data[field]) < 0) throw invalid(`${field} cannot be negative`);
+      } else {
+        if (value !== null && typeof value !== "string") throw invalid(`${field} must be text`);
+        data[field] = value === "" ? null : value;
+      }
+    }
+    const purpose = has(data, "purpose") ? data.purpose : current.purpose;
+    if (purpose !== null && purpose !== undefined && !purposes.includes(purpose)) throw invalid("Invalid purpose");
+
+    const productIds = [...new Set([current.product_id, productId])].sort();
+    const products = await client.query(
+      "SELECT id, name FROM products WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE",
+      [productIds]
+    );
+    if (products.rows.length !== productIds.length) throw invalid("A movement product no longer exists", 404);
+
+    for (const product of products.rows) {
+      const oldEffect = product.id === current.product_id ? oldQuantity : "0";
+      const newEffect = product.id === productId ? quantity : "0";
+      const comparison = await client.query(
+        "SELECT $1::numeric = $2::numeric AS unchanged", [oldEffect, newEffect]
+      );
+      if (comparison.rows[0].unchanged) continue;
+      const updated = await client.query(
+        `UPDATE products
+         SET quantity = quantity - $2::numeric + $3::numeric,
+             status = CASE
+               WHEN quantity - $2::numeric + $3::numeric <= 0 AND status = 'active' THEN 'out_of_stock'
+               WHEN quantity - $2::numeric + $3::numeric > 0 AND status = 'out_of_stock' THEN 'active'
+               ELSE status
+             END,
+             updated_date = NOW()
+         WHERE id = $1 AND quantity - $2::numeric + $3::numeric >= 0
+         RETURNING id`,
+        [product.id, oldEffect, newEffect]
+      );
+      if (!updated.rows.length) throw invalid(`Insufficient stock for ${product.name}`);
+    }
+
+    data.product_id = productId;
+    data.product_name = productId === current.product_id
+      ? current.product_name
+      : products.rows.find(product => product.id === productId).name;
+    data.type = type;
+    data.quantity = quantity;
+    const salePrice = has(data, "sale_price") ? data.sale_price : current.sale_price;
+    const purchasePrice = has(data, "purchase_price") ? data.purchase_price : current.purchase_price;
+    const columns = Object.keys(data);
+    const values = Object.values(data);
+    const assignments = columns.map((column, index) => `"${column}" = $${index + 1}`);
+    if (["quantity", "purpose", "sale_price", "purchase_price"].some(field => has(updates, field))) {
+      if (purpose === "sale" && salePrice != null && purchasePrice != null) {
+        values.push(numericValue(salePrice, "Sale price"), numericValue(purchasePrice, "Purchase price"), quantity);
+        assignments.push(`profit = ($${values.length - 2}::numeric - $${values.length - 1}::numeric) * ABS($${values.length}::numeric)`);
+      } else {
+        assignments.push("profit = NULL");
+      }
+    }
+    values.push(id);
+    const updatedMovement = await client.query(
+      `UPDATE stock_movements SET ${assignments.join(", ")}, updated_date = NOW() WHERE id = $${values.length} RETURNING *`,
+      values
+    );
+    await client.query("COMMIT");
+    return updatedMovement.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  }
+}
