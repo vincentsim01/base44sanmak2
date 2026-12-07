@@ -353,6 +353,10 @@ app.get("/api/:table/count", async (req, res) => {
 // Example: GET /api/products/1
 // --------------------------------------
 
+app.get("/api/stock_movements/edit-capabilities", (req, res) => {
+  res.json({ atomicStockMovementEdit: true });
+});
+
 app.get("/api/:table/:id", async (req, res) => {
   const { table, id } = req.params;
 

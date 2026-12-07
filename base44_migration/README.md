@@ -23,6 +23,7 @@ Terminal 2 (frontend): `npm run dev`
 Open http://localhost:5173.
 
 On Stock Movements, use Edit to change a movement. Product, type, and quantity changes update current inventory atomically; changes that would make stock negative are rejected. The recorded date remains unchanged.
+Movement editing requires the current backend as well as the current frontend; restart or redeploy both after updating.
 
 The first account registered becomes the administrator; later registrations are standard users. Sign in is local JWT authentication. Do not expose the API publicly until you have reviewed registration policy and authorization rules.
 

@@ -13,7 +13,7 @@ const unlinked = "__unlinked__";
 
 export default function MovementEditForm({ movement, onClose, onSave, isSaving }) {
   const [initialForm] = useState({
-    product_id: movement.product_id,
+    product_id: movement.product_id || "",
     type: movement.type,
     quantity: movement.type === "adjustment"
       ? String(movement.quantity)
@@ -34,9 +34,12 @@ export default function MovementEditForm({ movement, onClose, onSave, isSaving }
   const productsQuery = useQuery({ queryKey: ["products"], queryFn: () => db.entities.Product.list() });
   const suppliersQuery = useQuery({ queryKey: ["suppliers"], queryFn: () => db.entities.Supplier.list() });
   const customersQuery = useQuery({ queryKey: ["customers"], queryFn: () => db.entities.Customer.list() });
-  const queries = [productsQuery, suppliersQuery, customersQuery];
-  const loading = queries.some(query => query.isLoading);
-  const failed = queries.filter(query => query.isError);
+  const capabilitiesQuery = useQuery({
+    queryKey: ["stock-movement-edit-capabilities"],
+    queryFn: () => db.entities.StockMovement.get("edit-capabilities"),
+    retry: false,
+  });
+  const canEdit = capabilitiesQuery.data?.atomicStockMovementEdit === true;
   const products = productsQuery.data || [];
   const suppliers = suppliersQuery.data || [];
   const customers = customersQuery.data || [];
@@ -56,6 +59,10 @@ export default function MovementEditForm({ movement, onClose, onSave, isSaving }
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (!form.product_id) {
+      setSaveError("Select a product.");
+      return;
+    }
     const quantity = Number(form.quantity);
     if (!Number.isFinite(quantity) || quantity === 0 || (form.type !== "adjustment" && quantity < 0)) {
       setSaveError("Enter a valid non-zero quantity. Stock In and Stock Out quantities must be positive.");
@@ -75,10 +82,16 @@ export default function MovementEditForm({ movement, onClose, onSave, isSaving }
       }
     }
     setSaveError("");
+    if (Object.keys(data).length === 0) {
+      setSaveError("No changes to save.");
+      return;
+    }
     try {
       await onSave(data);
     } catch (error) {
-      setSaveError(error.message || "Failed to update movement.");
+      setSaveError(error.message === "No valid fields provided"
+        ? "No valid fields provided. The backend may be outdated; update and redeploy it before editing movements."
+        : error.message || "Failed to update movement.");
     }
   };
 
@@ -90,21 +103,24 @@ export default function MovementEditForm({ movement, onClose, onSave, isSaving }
           <DialogTitle>Edit Stock Movement</DialogTitle>
           <DialogDescription>Changes to product, type or quantity update inventory when saved.</DialogDescription>
         </DialogHeader>
-        {loading && <p className="text-sm text-slate-500">Loading options...</p>}
-        {failed.length > 0 && (
+        {capabilitiesQuery.isLoading && <p className="text-sm text-slate-500">Checking movement editing support...</p>}
+        {!capabilitiesQuery.isLoading && !canEdit && (
           <div role="alert" className="text-sm text-red-600">
-            <p>Could not load form options: {failed.map(query => query.error.message).join("; ")}</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => failed.forEach(query => query.refetch())}>Retry</Button>
+            <p>Movement editing requires the latest backend. Update or redeploy the backend, then retry.</p>
+            {capabilitiesQuery.isError && <p>{capabilitiesQuery.error.message}</p>}
+            <Button type="button" variant="outline" size="sm" onClick={() => capabilitiesQuery.refetch()}>Retry</Button>
           </div>
         )}
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="edit-movement-product">Product</Label>
-              <select id="edit-movement-product" className={selectClass} value={form.product_id} onChange={event => change("product_id", event.target.value)} disabled={loading || failed.length > 0} required>
-                {!products.some(product => product.id === form.product_id) && <option value={form.product_id}>{movement.product_name || "Unavailable product"}</option>}
+              <Label htmlFor="edit-movement-product">Product Name *</Label>
+              <select id="edit-movement-product" className={selectClass} value={form.product_id} onChange={event => change("product_id", event.target.value)} disabled={productsQuery.isLoading || productsQuery.isError} required>
+                <option value="">Select a product</option>
+                {form.product_id && !products.some(product => product.id === form.product_id) && <option value={form.product_id}>{movement.product_name || "Unavailable product"}</option>}
                 {products.map(product => <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>)}
               </select>
+              {productsQuery.isError && <p role="alert" className="text-sm text-red-600">Could not load products: {productsQuery.error.message} <Button type="button" variant="outline" size="sm" onClick={() => productsQuery.refetch()}>Retry</Button></p>}
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-movement-type">Movement</Label>
@@ -115,7 +131,7 @@ export default function MovementEditForm({ movement, onClose, onSave, isSaving }
               </select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="edit-movement-quantity">Quantity</Label>
+              <Label htmlFor="edit-movement-quantity">Quantity *</Label>
               <Input id="edit-movement-quantity" type="number" step="any" min={form.type === "adjustment" ? undefined : "0"} value={form.quantity} onChange={event => change("quantity", event.target.value)} required />
               {form.type === "adjustment" && <p className="text-xs text-slate-500">Positive adds stock; negative removes stock.</p>}
             </div>
@@ -131,19 +147,20 @@ export default function MovementEditForm({ movement, onClose, onSave, isSaving }
               </select>
             </div>
             {[
-              { field: "supplier", label: "Supplier / Vendor", records: suppliers },
-              { field: "customer", label: "Customer", records: customers },
-            ].map(({ field, label, records }) => {
+              { field: "supplier", label: "Supplier / Vendor", records: suppliers, query: suppliersQuery },
+              { field: "customer", label: "Customer", records: customers, query: customersQuery },
+            ].map(({ field, label, records, query }) => {
               const key = `${field}_id`;
               const selectedMissing = form[key] && !records.some(record => record.id === form[key]);
               return (
                 <div className="space-y-2" key={field}>
                   <Label htmlFor={`edit-movement-${field}`}>{label}</Label>
-                  <select id={`edit-movement-${field}`} className={selectClass} value={form[key]} onChange={event => change(key, event.target.value)} disabled={loading || failed.length > 0}>
+                  <select id={`edit-movement-${field}`} className={selectClass} value={form[key]} onChange={event => change(key, event.target.value)} disabled={query.isLoading || query.isError}>
                     <option value="">None</option>
                     {selectedMissing && <option value={form[key]}>{movement[`${field}_name`] || "Unavailable"}</option>}
                     {records.map(record => <option key={record.id} value={record.id}>{record.name}{record.status === "inactive" ? " (inactive)" : ""}</option>)}
                   </select>
+                  {query.isError && <p role="alert" className="text-sm text-red-600">Could not load {label.toLowerCase()}: {query.error.message} <Button type="button" variant="outline" size="sm" onClick={() => query.refetch()}>Retry</Button></p>}
                 </div>
               );
             })}
@@ -177,7 +194,7 @@ export default function MovementEditForm({ movement, onClose, onSave, isSaving }
           {saveError && <p role="alert" className="text-sm text-red-600">{saveError}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>Cancel</Button>
-            <Button type="submit" disabled={isSaving || loading || failed.length > 0}>{isSaving ? "Saving..." : "Save Changes"}</Button>
+            <Button type="submit" disabled={isSaving || !canEdit}>{isSaving ? "Saving..." : "Save Changes"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
