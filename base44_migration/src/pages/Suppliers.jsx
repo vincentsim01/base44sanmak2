@@ -103,10 +103,11 @@ export default function Suppliers() {
   };
 
   // Open create form
-  const handleCreate = () => {
-    setEditingSupplier(null);
-    setFormOpen(true);
-  };
+const handleCreate = () => {
+  setEditingSupplier(null);
+  setFormOpen(true);
+  console.log("Opening supplier form");
+};
 
   // Open edit form
   const handleEdit = (supplier) => {
