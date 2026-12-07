@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { updateStockMovement } from "./updateStockMovement.js";
+import { deleteStockMovement, updateStockMovement } from "./updateStockMovement.js";
 
 function fakeClient(movement, products) {
   const state = { movement: { ...movement }, products: structuredClone(products) };
@@ -20,6 +20,10 @@ function fakeClient(movement, products) {
         return { rows: params[0].filter(id => state.products[id]).map(id => ({ id, name: state.products[id].name })) };
       } else if (sql.startsWith("SELECT $1::numeric")) {
         return { rows: [{ unchanged: Number(params[0]) === Number(params[1]) }] };
+      } else if (sql.startsWith("DELETE FROM stock_movements")) {
+        const deleted = state.movement;
+        state.movement = null;
+        return { rows: deleted ? [deleted] : [] };
       } else if (sql.includes("UPDATE products")) {
         const product = state.products[params[0]];
         const quantity = product.quantity - Number(params[1]) + Number(params[2]);
@@ -105,4 +109,35 @@ test("rejects negative stock-in and stock-out quantities", async () => {
   const client = fakeClient(movement, products);
   await assert.rejects(updateStockMovement(client, "m1", { quantity: "-2" }), /quantities must be positive/);
   assert.deepEqual(client.state.products, products);
+});
+
+test("deleting stock in, stock out and adjustments reverses their stock effects", async () => {
+  for (const [type, quantity, expected] of [
+    ["inbound", "3", 4],
+    ["outbound", "-3", 10],
+    ["adjustment", "-2", 9],
+    ["adjustment", "2", 5],
+  ]) {
+    const client = fakeClient({ ...movement, type, quantity }, products);
+    const deleted = await deleteStockMovement(client, "m1");
+    assert.equal(client.state.products.a.quantity, expected);
+    assert.equal(deleted.id, "m1");
+    assert.equal(client.state.movement, null);
+  }
+});
+
+test("deleting stock in fails without changing stock or history when stock is insufficient", async () => {
+  const client = fakeClient({ ...movement, type: "inbound", quantity: "8" }, products);
+  await assert.rejects(deleteStockMovement(client, "m1"), /Insufficient stock/);
+  assert.deepEqual(client.state.products, products);
+  assert.equal(client.state.movement.id, "m1");
+});
+
+test("deleting a missing movement or product leaves inventory unchanged", async () => {
+  const client = fakeClient(movement, products);
+  await assert.rejects(deleteStockMovement(client, "missing"), /Stock movement not found/);
+  assert.deepEqual(client.state.products, products);
+  const missingProduct = fakeClient({ ...movement, product_id: "missing" }, products);
+  await assert.rejects(deleteStockMovement(missingProduct, "m1"), /product no longer exists/);
+  assert.equal(missingProduct.state.movement.id, "m1");
 });

@@ -23,11 +23,33 @@ function numericValue(value, label) {
 }
 
 function signedQuantity(type, value) {
+  if (!["inbound", "outbound", "adjustment"].includes(type)) throw invalid("Invalid movement type");
   const quantity = numericValue(value, "Quantity");
   if (Number(quantity) === 0) throw invalid("Quantity must not be zero");
   if (type === "adjustment") return quantity;
   const magnitude = quantity.replace(/^[+-]/, "");
   return type === "outbound" ? `-${magnitude}` : magnitude;
+}
+
+async function adjustProductStock(client, product, oldEffect, newEffect) {
+  const comparison = await client.query(
+    "SELECT $1::numeric = $2::numeric AS unchanged", [oldEffect, newEffect]
+  );
+  if (comparison.rows[0].unchanged) return;
+  const updated = await client.query(
+    `UPDATE products
+     SET quantity = quantity - $2::numeric + $3::numeric,
+         status = CASE
+           WHEN quantity - $2::numeric + $3::numeric <= 0 AND status = 'active' THEN 'out_of_stock'
+           WHEN quantity - $2::numeric + $3::numeric > 0 AND status = 'out_of_stock' THEN 'active'
+           ELSE status
+         END,
+         updated_date = NOW()
+     WHERE id = $1 AND quantity - $2::numeric + $3::numeric >= 0
+     RETURNING id`,
+    [product.id, oldEffect, newEffect]
+  );
+  if (!updated.rows.length) throw invalid(`Insufficient stock for ${product.name}`);
 }
 
 export async function updateStockMovement(client, id, updates) {
@@ -78,24 +100,7 @@ export async function updateStockMovement(client, id, updates) {
     for (const product of products.rows) {
       const oldEffect = product.id === current.product_id ? oldQuantity : "0";
       const newEffect = product.id === productId ? quantity : "0";
-      const comparison = await client.query(
-        "SELECT $1::numeric = $2::numeric AS unchanged", [oldEffect, newEffect]
-      );
-      if (comparison.rows[0].unchanged) continue;
-      const updated = await client.query(
-        `UPDATE products
-         SET quantity = quantity - $2::numeric + $3::numeric,
-             status = CASE
-               WHEN quantity - $2::numeric + $3::numeric <= 0 AND status = 'active' THEN 'out_of_stock'
-               WHEN quantity - $2::numeric + $3::numeric > 0 AND status = 'out_of_stock' THEN 'active'
-               ELSE status
-             END,
-             updated_date = NOW()
-         WHERE id = $1 AND quantity - $2::numeric + $3::numeric >= 0
-         RETURNING id`,
-        [product.id, oldEffect, newEffect]
-      );
-      if (!updated.rows.length) throw invalid(`Insufficient stock for ${product.name}`);
+      await adjustProductStock(client, product, oldEffect, newEffect);
     }
 
     data.product_id = productId;
@@ -124,6 +129,31 @@ export async function updateStockMovement(client, id, updates) {
     );
     await client.query("COMMIT");
     return updatedMovement.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  }
+}
+
+export async function deleteStockMovement(client, id) {
+  await client.query("BEGIN");
+  try {
+    const result = await client.query(
+      "SELECT * FROM stock_movements WHERE id = $1 FOR UPDATE", [id]
+    );
+    if (!result.rows.length) throw invalid("Stock movement not found", 404);
+    const movement = result.rows[0];
+    const quantity = signedQuantity(movement.type, movement.quantity);
+    const products = await client.query(
+      "SELECT id, name FROM products WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE",
+      [[movement.product_id]]
+    );
+    if (!products.rows.length) throw invalid("The movement product no longer exists", 404);
+    await adjustProductStock(client, products.rows[0], quantity, "0");
+    const deleted = await client.query("DELETE FROM stock_movements WHERE id = $1 RETURNING *", [id]);
+    if (!deleted.rows.length) throw invalid("Stock movement not found", 404);
+    await client.query("COMMIT");
+    return deleted.rows[0];
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

@@ -74,6 +74,12 @@ export const db = {
     SupplierCategory: createEntity("supplier_categories"),
     ProductSupplier: createEntity("product_suppliers"),
     Customer: createEntity("customers"),
-    StockMovement: createEntity("stock_movements"),
+    StockMovement: {
+      ...createEntity("stock_movements"),
+      deleteAndReverse: (id) =>
+        apiRequest(`stock_movements/${encodeURIComponent(id)}/reverse`, {
+          method: "DELETE",
+        }),
+    },
   },
 };

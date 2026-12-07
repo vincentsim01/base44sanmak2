@@ -4,7 +4,7 @@ import express from "express";
 import cors from "cors";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
-import { updateStockMovement } from "./updateStockMovement.js";
+import { deleteStockMovement, updateStockMovement } from "./updateStockMovement.js";
 
 const { Pool } = pg;
 
@@ -738,12 +738,34 @@ app.patch("/api/:table/:id", async (req, res) => {
 // Example: DELETE /api/products/1
 // --------------------------------------
 
+app.delete("/api/stock_movements/:id/reverse", async (req, res) => {
+  let client;
+  try {
+    client = await pool.connect();
+    const record = await deleteStockMovement(client, req.params.id);
+    return res.json({ message: "Stock movement deleted and stock reversed", record });
+  } catch (error) {
+    if (!error.status) console.error("Stock movement deletion error:", error);
+    return res.status(error.status || 500).json({
+      message: error.status ? error.message : "Could not delete stock movement",
+    });
+  } finally {
+    if (client) client.release();
+  }
+});
+
 app.delete("/api/:table/:id", async (req, res) => {
   const { table, id } = req.params;
 
   if (!isValidTable(table)) {
     return res.status(404).json({
       message: "Table not found",
+    });
+  }
+
+  if (table === "stock_movements") {
+    return res.status(405).json({
+      message: "Use the stock movement reversal endpoint to delete a movement",
     });
   }
 

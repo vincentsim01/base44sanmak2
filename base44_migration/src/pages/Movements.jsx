@@ -23,6 +23,7 @@ import {
   RefreshCw,
   MapPin,
   Pencil,
+  Trash2,
 } from "lucide-react";
 
 import { format } from "date-fns";
@@ -57,6 +58,7 @@ export default function Movements() {
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [editingMovement, setEditingMovement] = useState(null);
+  const [deleteError, setDeleteError] = useState("");
   const queryClient = useQueryClient();
   const updateMovement = useMutation({
     mutationFn: ({ id, data }) => db.entities.StockMovement.update(id, data),
@@ -68,6 +70,24 @@ export default function Movements() {
       setEditingMovement(null);
     },
   });
+  const deleteMovement = useMutation({
+    mutationFn: (id) => db.entities.StockMovement.deleteAndReverse(id),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["movements"] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+      ]);
+    },
+    onError: (error) => {
+      setDeleteError(`Could not delete movement: ${error.message}`);
+    },
+  });
+
+  const handleDelete = (movement) => {
+    if (!window.confirm(`Delete the movement for ${movement.product_name || "this product"}? Its stock change will be reversed.`)) return;
+    setDeleteError("");
+    deleteMovement.mutate(movement.id);
+  };
 
   const {
     data: movements = [],
@@ -131,6 +151,8 @@ export default function Movements() {
             className="pl-9"
           />
         </div>
+
+        {deleteError && <p role="alert" className="text-sm text-red-600">{deleteError}</p>}
 
         <Select value={typeFilter} onValueChange={setTypeFilter}>
           <SelectTrigger className="w-full md:w-48">
@@ -231,9 +253,14 @@ export default function Movements() {
                         : "-"}
                     </td>
                     <td className="p-4">
-                      <Button type="button" variant="outline" size="sm" onClick={() => setEditingMovement(movement)} aria-label={`Edit movement for ${movement.product_name || "product"}`}>
-                        <Pencil className="h-4 w-4 mr-1" /> Edit
-                      </Button>
+                      <div className="flex gap-2">
+                        <Button type="button" variant="outline" size="sm" disabled={deleteMovement.isPending} onClick={() => setEditingMovement(movement)} aria-label={`Edit movement for ${movement.product_name || "product"}`}>
+                          <Pencil className="h-4 w-4 mr-1" /> Edit
+                        </Button>
+                        <Button type="button" variant="destructive" size="sm" disabled={deleteMovement.isPending} onClick={() => handleDelete(movement)} aria-label={`Delete movement for ${movement.product_name || "product"}`}>
+                          <Trash2 className="h-4 w-4 mr-1" /> Delete
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 );
