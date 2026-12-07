@@ -99,9 +99,7 @@ const handleSaveMovement = async (data) => {
     setStockFormOpen(true);
   };
 
-  const handleSaveMovement = async (data) => {
-    await createMovement.mutateAsync(data);
-  };
+
 
   const toggleFavourite = (product) => {
     updateProduct.mutate({ id: product.id, data: { is_favourite: !product.is_favourite } });
