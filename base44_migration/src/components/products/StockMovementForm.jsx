@@ -80,13 +80,40 @@ export default function StockMovementForm({ open, onOpenChange, product, type, o
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
 
-    const selectedSupplier = suppliers.find(s => s.id === supplierId);
-    const selectedCustomer = customers.find(c => c.id === customerId);
-    const profit = !isInbound && purpose === "sale" ? (salePrice - purchasePrice) * quantity : undefined;
+const handleSubmit = async (e) => {
+  e.preventDefault();
+
+  if (!product?.id) {
+    alert("Product not found");
+    return;
+  }
+
+  if (quantity <= 0) {
+    alert("Quantity must be greater than zero");
+    return;
+  }
+
+  if (!isInbound && quantity > product.quantity) {
+    alert("Insufficient stock");
+    return;
+  }
+
+  setSaving(true);
+
+  try {
+    const selectedSupplier = suppliers.find(
+      s => s.id === supplierId
+    );
+
+    const selectedCustomer = customers.find(
+      c => c.id === customerId
+    );
+
+    const profit =
+      !isInbound && purpose === "sale"
+        ? (salePrice - purchasePrice) * quantity
+        : undefined;
 
     await onSave({
       product_id: product.id,
@@ -95,19 +122,37 @@ export default function StockMovementForm({ open, onOpenChange, product, type, o
       quantity: isInbound ? quantity : -quantity,
       reference,
       notes,
-      ...(isInbound && supplierId ? { supplier_id: supplierId, supplier_name: selectedSupplier?.name, unit_price: unitPrice || undefined } : {}),
-      ...(!isInbound && customerId ? { customer_id: customerId, customer_name: selectedCustomer?.name } : {}),
-      ...(!isInbound ? {
-        purpose,
-        destination,
-        ...(purpose === "sale" ? { sale_price: salePrice, purchase_price: purchasePrice, profit } : {})
-      } : {})
+
+      ...(isInbound && supplierId
+        ? {
+            supplier_id: supplierId,
+            supplier_name: selectedSupplier?.name,
+            unit_price: unitPrice || undefined,
+          }
+        : {}),
+
+      ...(!isInbound && customerId
+        ? {
+            customer_id: customerId,
+            customer_name: selectedCustomer?.name,
+          }
+        : {}),
+
+      ...(!isInbound
+        ? {
+            purpose,
+            destination,
+            ...(purpose === "sale"
+              ? {
+                  sale_price: salePrice,
+                  purchase_price: purchasePrice,
+                  profit,
+                }
+              : {}),
+          }
+        : {}),
     });
 
-    setSaving(false);
-    onOpenChange(false);
-
-    // Show document after saving
     setDocData({
       product,
       quantity,
@@ -115,9 +160,23 @@ export default function StockMovementForm({ open, onOpenChange, product, type, o
       notes,
       date: new Date(),
       supplier: selectedSupplier,
-      customer: selectedCustomer
+      customer: selectedCustomer,
     });
-  };
+
+    onOpenChange(false);
+
+  } catch (error) {
+    console.error("Stock movement failed:", error);
+
+    alert(
+      error.message || "Failed to save stock movement"
+    );
+
+  } finally {
+    setSaving(false);
+  }
+};
+
 
   if (docData) {
     return isInbound ? (

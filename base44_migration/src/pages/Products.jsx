@@ -57,21 +57,35 @@ export default function Products() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['products'] })
   });
 
-  const createMovement = useMutation({
-    mutationFn: async (movementData) => {
-      await db.entities.StockMovement.create(movementData);
-      const product = products.find(p => p.id === movementData.product_id);
-      const newQuantity = product.quantity + movementData.quantity;
-      await db.entities.Product.update(movementData.product_id, { 
-        quantity: newQuantity,
-        status: newQuantity <= 0 ? 'out_of_stock' : 'active'
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['products'] });
-      queryClient.invalidateQueries({ queryKey: ['movements'] });
-    }
-  });
+
+const createMovement = useMutation({
+  mutationFn: async (movementData) => {
+    // Backend handles BOTH:
+    // 1. Creating the stock movement
+    // 2. Updating product quantity
+
+    return await db.entities.StockMovement.create(
+      movementData
+    );
+  },
+
+  onSuccess: () => {
+    // Refresh product inventory
+    queryClient.invalidateQueries({
+      queryKey: ["products"],
+    });
+
+    // Refresh stock movement history
+    queryClient.invalidateQueries({
+      queryKey: ["movements"],
+    });
+  },
+});
+
+const handleSaveMovement = async (data) => {
+  await createMovement.mutateAsync(data);
+};
+
 
   const handleSaveProduct = async (data, id) => {
     if (id) {
