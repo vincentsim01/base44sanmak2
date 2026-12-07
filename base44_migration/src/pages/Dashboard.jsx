@@ -10,6 +10,7 @@ import RecentMovements from "../components/dashboard/RecentMovements";
 import CategoryChart from "../components/dashboard/CategoryChart";
 import ExportButton from "../components/dashboard/ExportButton";
 import ImportButton from "../components/dashboard/ImportButton";
+import { formatTotalItems } from "../components/dashboard/formatQuantity";
 
 export default function Dashboard() {
   const { data: products = [], isLoading: loadingProducts } = useQuery({
@@ -208,7 +209,7 @@ export default function Dashboard() {
           />
           <StatsCard
             title="Total Items"
-            value={totalItems.toLocaleString(undefined, { maximumFractionDigits: 3 })}
+            value={formatTotalItems(totalItems)}
             subtitle="Units in stock"
             icon={TrendingUp}
           />
