@@ -1,16 +1,10 @@
-\
-const API_URL =
-  import.meta.env.VITE_API_URL ||
-  "https://base44sanmak2.onrender.com";
 
-console.log("StockFlow API URL:", API_URL);
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:3000"
+).replace(/\/$/, "");
 
-// --------------------------------------
-// MAIN API REQUEST
-// --------------------------------------
-
-export async function apiRequest(path, options = {}) {
-  const response = await fetch(`${API_URL}${path}`, {
+async function apiRequest(endpoint, options = {}) {
+  const response = await fetch(`${API_URL}/api/${endpoint}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -18,92 +12,65 @@ export async function apiRequest(path, options = {}) {
     },
   });
 
-  let data = null;
+  const text = await response.text();
 
-  if (response.status !== 204) {
-    const text = await response.text();
+  let result = null;
 
-    try {
-      data = text ? JSON.parse(text) : null;
-    } catch {
-      throw new Error(
-        `Invalid API response. HTTP status: ${response.status}`
-      );
-    }
+  try {
+    result = text ? JSON.parse(text) : null;
+  } catch {
+    result = text;
   }
 
   if (!response.ok) {
     throw new Error(
-      data?.message || `API error: ${response.status}`
+      result?.message || result || `Request failed: ${response.status}`
     );
   }
 
-  return data;
+  return result;
 }
 
-// --------------------------------------
-// GENERIC ENTITY API
-// --------------------------------------
-
-function createEntityApi(endpoint) {
+function createEntity(endpoint) {
   return {
-    getAll: () => apiRequest(`/api/${endpoint}`),
+    list: (params = {}) => {
+      const query = new URLSearchParams();
 
-    list: (options = {}) => {
-      const params = new URLSearchParams();
+      if (params.sort) query.set("sort", params.sort);
+      if (params.limit) query.set("limit", params.limit);
 
-      if (options.sort) {
-        params.set("sort", options.sort);
-      }
+      const suffix = query.toString() ? `?${query}` : "";
 
-      if (options.limit) {
-        params.set("limit", String(options.limit));
-      }
-
-      if (options.filter) {
-        params.set("filter", JSON.stringify(options.filter));
-      }
-
-      const query = params.toString();
-
-      return apiRequest(
-        `/api/${endpoint}${query ? `?${query}` : ""}`
-      );
+      return apiRequest(`${endpoint}${suffix}`);
     },
 
-    get: (id) =>
-      apiRequest(`/api/${endpoint}/${id}`),
+    get: (id) => apiRequest(`${endpoint}/${id}`),
 
     create: (data) =>
-      apiRequest(`/api/${endpoint}`, {
+      apiRequest(endpoint, {
         method: "POST",
         body: JSON.stringify(data),
       }),
 
     update: (id, data) =>
-      apiRequest(`/api/${endpoint}/${id}`, {
+      apiRequest(`${endpoint}/${id}`, {
         method: "PATCH",
         body: JSON.stringify(data),
       }),
 
     delete: (id) =>
-      apiRequest(`/api/${endpoint}/${id}`, {
+      apiRequest(`${endpoint}/${id}`, {
         method: "DELETE",
       }),
   };
 }
 
-// --------------------------------------
-// DATABASE ENTITIES
-// --------------------------------------
-
 export const db = {
   entities: {
-    Supplier: createEntityApi("suppliers"),
-    SupplierCategory: createEntityApi("supplier_categories"),
-    Product: createEntityApi("products"),
-    ProductCategory: createEntityApi("product_categories"),
-    Customer: createEntityApi("customers"),
-    StockMovement: createEntityApi("stock_movements"),
+    Product: createEntity("products"),
+    ProductCategory: createEntity("product_categories"),
+    Supplier: createEntity("suppliers"),
+    SupplierCategory: createEntity("supplier_categories"),
+    StockMovement: createEntity("stock_movements"),
   },
 };
