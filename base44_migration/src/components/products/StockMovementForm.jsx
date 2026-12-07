@@ -30,15 +30,15 @@ export default function StockMovementForm({ open, onOpenChange, product, type, o
   const isInbound = type === "inbound";
   const currency = useCurrency();
 
-  const { data: suppliers = [] } = useQuery({
+  const { data: suppliers = [], isLoading: suppliersLoading, isError: suppliersError, error: supplierError, refetch: refetchSuppliers } = useQuery({
     queryKey: ["suppliers"],
     queryFn: () => db.entities.Supplier.list(),
     enabled: open
   });
 
-  const { data: productSuppliers = [] } = useQuery({
+  const { data: productSuppliers = [], isLoading: pricesLoading, isError: pricesError, error: priceError, refetch: refetchPrices } = useQuery({
     queryKey: ["product_suppliers", product?.id],
-    queryFn: () => db.entities.ProductSupplier.filter({ product_id: product?.id }),
+    queryFn: () => db.entities.ProductSupplier.list({ filter: { product_id: product.id } }),
     enabled: open && !!product?.id
   });
 
@@ -48,6 +48,7 @@ export default function StockMovementForm({ open, onOpenChange, product, type, o
     enabled: open && !isInbound
   });
   const activeCustomers = customers.filter(c => c.status === "active");
+  const activeVendors = suppliers.filter(s => s.type === "vendor" && s.status === "active");
 
   useEffect(() => {
     if (open) {
@@ -68,9 +69,7 @@ export default function StockMovementForm({ open, onOpenChange, product, type, o
   const handleVendorChange = (id) => {
     setVendorId(id);
     const ps = productSuppliers.find(ps => ps.supplier_id === id);
-    if (ps?.unit_price) {
-      setPurchasePrice(convertFromStored(ps.unit_price, "IDR"));
-    }
+    setPurchasePrice(convertFromStored(ps?.unit_price ?? product?.unit_price ?? 0, "IDR"));
   };
 
   const handleSupplierChange = (id) => {
@@ -111,6 +110,10 @@ const handleSubmit = async (e) => {
       c => c.id === customerId
     );
 
+    const selectedVendor = suppliers.find(
+      s => s.id === vendorId
+    );
+
     const profit =
       !isInbound && purpose === "sale"
         ? (salePrice - purchasePrice) * quantity
@@ -129,6 +132,13 @@ const handleSubmit = async (e) => {
             supplier_id: supplierId,
             supplier_name: selectedSupplier?.name,
             unit_price: unitPrice || undefined,
+          }
+        : {}),
+
+      ...(!isInbound && purpose === "sale" && vendorId
+        ? {
+            supplier_id: vendorId,
+            supplier_name: selectedVendor?.name,
           }
         : {}),
 
@@ -247,7 +257,11 @@ const handleSubmit = async (e) => {
                 <Label>Purpose</Label>
                 <Select value={purpose} onValueChange={(value) => {
                   setPurpose(value);
-                  if (value !== "sale") setCustomerId("");
+                  if (value !== "sale") {
+                    setCustomerId("");
+                    setVendorId("");
+                    setPurchasePrice(convertFromStored(product?.unit_price || 0, "IDR"));
+                  }
                 }}>
                   <SelectTrigger>
                     <SelectValue />
@@ -265,24 +279,36 @@ const handleSubmit = async (e) => {
               {purpose === "sale" && (
                 <div className="space-y-4">
                   <div>
-                    <Label>Vendor (for purchase price)</Label>
-                    <Select value={vendorId} onValueChange={handleVendorChange}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select a vendor..." />
+                    <Label htmlFor="stock-out-vendor">Vendor (for purchase price)</Label>
+                    <Select value={vendorId} onValueChange={handleVendorChange} disabled={suppliersLoading || pricesLoading || suppliersError || pricesError || activeVendors.length === 0}>
+                      <SelectTrigger id="stock-out-vendor">
+                        <SelectValue placeholder={suppliersLoading || pricesLoading ? "Loading vendors..." : "Select a vendor..."} />
                       </SelectTrigger>
                       <SelectContent>
-                        {suppliers
-                          .filter(s => productSuppliers.some(ps => ps.supplier_id === s.id))
-                          .map(s => {
-                            const ps = productSuppliers.find(ps => ps.supplier_id === s.id);
-                            return (
-                              <SelectItem key={s.id} value={s.id}>
-                                {s.name}{ps ? ` — ${formatPriceFromStored(ps.unit_price, currency.code)}` : ""}
-                              </SelectItem>
-                            );
-                          })}
+                        {activeVendors.map(s => {
+                          const ps = productSuppliers.find(ps => ps.supplier_id === s.id);
+                          return (
+                            <SelectItem key={s.id} value={s.id}>
+                              {s.name}{ps?.unit_price != null ? ` — ${formatPriceFromStored(ps.unit_price, currency.code)}` : ""}
+                            </SelectItem>
+                          );
+                        })}
                       </SelectContent>
                     </Select>
+                    {suppliersError || pricesError ? (
+                      <div role="alert" className="text-sm text-red-600 mt-1">
+                        {suppliersError && <p>Could not load vendors: {supplierError.message}</p>}
+                        {pricesError && <p>Could not load vendor prices: {priceError.message}</p>}
+                        <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => {
+                          if (suppliersError) refetchSuppliers();
+                          if (pricesError) refetchPrices();
+                        }}>
+                          Retry
+                        </Button>
+                      </div>
+                    ) : !suppliersLoading && !pricesLoading && activeVendors.length === 0 ? (
+                      <p className="text-sm text-slate-500 mt-1">No active vendors found.</p>
+                    ) : null}
                   </div>
 
                   <div>
@@ -327,6 +353,7 @@ const handleSubmit = async (e) => {
                     <Input
                       type="number"
                       min="0"
+                      step="any"
                       value={purchasePrice}
                       onChange={(e) => setPurchasePrice(parseFloat(e.target.value) || 0)}
                     />
@@ -336,6 +363,7 @@ const handleSubmit = async (e) => {
                     <Input
                       type="number"
                       min="0"
+                      step="any"
                       value={salePrice}
                       onChange={(e) => setSalePrice(parseFloat(e.target.value) || 0)}
                     />

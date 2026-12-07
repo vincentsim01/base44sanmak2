@@ -16,9 +16,9 @@ export default function ProductSupplierPricing({ product }) {
   const [saving, setSaving] = useState(false);
 
   const currency = useCurrency();
-  const { data: records = [], isLoading } = useQuery({
+  const { data: records = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: ["product_suppliers", product.id],
-    queryFn: () => db.entities.ProductSupplier.filter({ product_id: product.id }),
+    queryFn: () => db.entities.ProductSupplier.list({ filter: { product_id: product.id } }),
     enabled: !!product.id
   });
 
@@ -29,7 +29,8 @@ export default function ProductSupplierPricing({ product }) {
 
   const deleteMutation = useMutation({
     mutationFn: (id) => db.entities.ProductSupplier.delete(id),
-    onSuccess: () => queryClient.invalidateQueries(["product_suppliers", product.id])
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["product_suppliers", product.id] }),
+    onError: (error) => alert(error.message || "Failed to delete supplier price.")
   });
 
   const openAdd = () => {
@@ -64,17 +65,29 @@ export default function ProductSupplierPricing({ product }) {
       min_order_qty: parseInt(form.min_order_qty) || 1,
       notes: form.notes
     };
-    if (editing) {
-      await db.entities.ProductSupplier.update(editing.id, data);
-    } else {
-      await db.entities.ProductSupplier.create(data);
+    try {
+      if (editing) {
+        await db.entities.ProductSupplier.update(editing.id, data);
+      } else {
+        await db.entities.ProductSupplier.create(data);
+      }
+      await queryClient.invalidateQueries({ queryKey: ["product_suppliers", product.id] });
+      setShowForm(false);
+    } catch (error) {
+      alert(error.message || "Failed to save supplier price.");
+    } finally {
+      setSaving(false);
     }
-    queryClient.invalidateQueries(["product_suppliers", product.id]);
-    setSaving(false);
-    setShowForm(false);
   };
 
   if (isLoading) return <div className="text-sm text-slate-400 py-2">Loading supplier prices...</div>;
+
+  if (isError) return (
+    <div role="alert" className="text-sm text-red-600 py-2">
+      <p>Could not load supplier prices: {error.message}</p>
+      <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => refetch()}>Retry</Button>
+    </div>
+  );
 
   return (
     <div className="mt-6 border-t pt-5">

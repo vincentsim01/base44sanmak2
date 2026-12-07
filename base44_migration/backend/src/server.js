@@ -118,6 +118,21 @@ const TABLES = {
     "created_by_id",
   ],
 
+  product_suppliers: [
+    "id",
+    "product_id",
+    "product_name",
+    "supplier_id",
+    "supplier_name",
+    "unit_price",
+    "lead_time_days",
+    "min_order_qty",
+    "notes",
+    "created_date",
+    "updated_date",
+    "created_by_id",
+  ],
+
   products: [
     "id",
     "name",

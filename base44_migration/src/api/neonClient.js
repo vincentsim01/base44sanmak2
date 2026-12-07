@@ -38,6 +38,7 @@ function createEntity(endpoint) {
 
       if (params.sort) query.set("sort", params.sort);
       if (params.limit) query.set("limit", params.limit);
+      if (params.filter) query.set("filter", JSON.stringify(params.filter));
 
       const suffix = query.toString() ? `?${query}` : "";
 
@@ -71,6 +72,7 @@ export const db = {
     ProductCategory: createEntity("product_categories"),
     Supplier: createEntity("suppliers"),
     SupplierCategory: createEntity("supplier_categories"),
+    ProductSupplier: createEntity("product_suppliers"),
     Customer: createEntity("customers"),
     StockMovement: createEntity("stock_movements"),
   },

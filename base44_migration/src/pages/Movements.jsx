@@ -144,6 +144,8 @@ export default function Movements() {
                 <th className="p-4">Movement</th>
                 <th className="p-4">Quantity</th>
                 <th className="p-4">Purpose</th>
+                <th className="p-4">Supplier / Vendor</th>
+                <th className="p-4">Customer</th>
                 <th className="p-4">Destination</th>
                 <th className="p-4">Reference</th>
                 <th className="p-4">Date</th>
@@ -183,6 +185,14 @@ export default function Movements() {
                     </td>
 
                     <td className="p-4">
+                      {movement.supplier_name || null}
+                    </td>
+
+                    <td className="p-4">
+                      {movement.customer_name || null}
+                    </td>
+
+                    <td className="p-4">
                       {movement.destination ? (
                         <span className="flex items-center gap-1">
                           <MapPin className="h-3 w-3" />
@@ -215,7 +225,7 @@ export default function Movements() {
               {filteredMovements.length === 0 && (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={9}
                     className="p-8 text-center text-gray-500"
                   >
                     No stock movements found.
