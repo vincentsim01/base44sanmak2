@@ -63,7 +63,7 @@ export default function Movements() {
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [editingMovement, setEditingMovement] = useState(null);
-  const [expandedReceipts, setExpandedReceipts] = useState(() => new Set());
+  const [expandedReferences, setExpandedReferences] = useState(() => new Set());
   const [deleteError, setDeleteError] = useState("");
   const currency = useCurrency();
   const queryClient = useQueryClient();
@@ -108,16 +108,6 @@ export default function Movements() {
       }),
   });
 
-  const movementGroups = groupMovements(filteredMovements);
-  const toggleReceipt = (reference) => {
-    setExpandedReceipts((previous) => {
-      const next = new Set(previous);
-      if (next.has(reference)) next.delete(reference);
-      else next.add(reference);
-      return next;
-    });
-  };
-
   const filteredMovements = movements.filter((movement) => {
     const search = searchTerm.toLowerCase();
 
@@ -131,6 +121,23 @@ export default function Movements() {
 
     return matchesSearch && matchesType;
   });
+
+  const filteredSet = new Set(filteredMovements);
+  const movementGroups = groupMovements(movements).flatMap((group) => {
+    if (group.kind === "movement") {
+      return filteredSet.has(group.movement) ? [group] : [];
+    }
+    const matchingMovements = group.movements.filter((movement) => filteredSet.has(movement));
+    return matchingMovements.length ? [{ ...group, movements: matchingMovements }] : [];
+  });
+  const toggleReference = (reference) => {
+    setExpandedReferences((previous) => {
+      const next = new Set(previous);
+      if (next.has(reference)) next.delete(reference);
+      else next.add(reference);
+      return next;
+    });
+  };
 
   const totalSpend = filteredMovements.reduce((total, movement) => {
     const unitCost = movement.type === "inbound"
@@ -218,24 +225,24 @@ export default function Movements() {
 
             <tbody>
               {movementGroups.map((group) => (
-                <Fragment key={group.kind === "pos" ? `pos-${group.reference}` : `movement-${group.movement.id}`}>
-                  {group.kind === "pos" && (
+                <Fragment key={group.kind === "reference" ? `reference-${group.reference}` : `movement-${group.movement.id}`}>
+                  {group.kind === "reference" && (
                     <tr className="border-t bg-slate-50">
                       <td colSpan={12} className="p-4">
                         <button
                           type="button"
                           className="font-medium text-slate-900 hover:underline"
-                          aria-expanded={expandedReceipts.has(group.reference)}
-                          onClick={() => toggleReceipt(group.reference)}
+                          aria-expanded={expandedReferences.has(group.reference)}
+                          onClick={() => toggleReference(group.reference)}
                         >
-                          {expandedReceipts.has(group.reference) ? "Hide" : "Show"} POS receipt {group.reference} ({group.movements.length} {searchTerm || typeFilter !== "all" ? "matching " : ""}{group.movements.length === 1 ? "item" : "items"})
+                          {expandedReferences.has(group.reference) ? "Hide" : "Show"} reference {group.reference} ({group.movements.length} {searchTerm || typeFilter !== "all" ? "matching " : ""}{group.movements.length === 1 ? "item" : "items"})
                         </button>
                       </td>
                     </tr>
                   )}
                   {(group.kind === "movement"
                     ? [group.movement]
-                    : expandedReceipts.has(group.reference) ? group.movements : []
+                    : expandedReferences.has(group.reference) ? group.movements : []
                   ).map((movement) => {
                 const config =
                   typeConfig[movement.type] || typeConfig.adjustment;
