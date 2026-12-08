@@ -1,10 +1,13 @@
-
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
-import { deleteStockMovement, updateStockMovement } from "./updateStockMovement.js";
+import posRoutes from "./routes/pos.js";
+import {
+  deleteStockMovement,
+  updateStockMovement,
+} from "./updateStockMovement.js";
 
 const { Pool } = pg;
 
@@ -26,6 +29,9 @@ const pool = new Pool({
   },
 });
 
+// Share database pool with POS routes
+app.locals.pool = pool;
+
 // --------------------------------------
 // CORS CONFIGURATION
 // --------------------------------------
@@ -40,8 +46,6 @@ const allowedOrigins = (
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests without an Origin header, such as server-to-server
-      // requests and health checks.
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
@@ -56,20 +60,19 @@ app.use(
 app.use(express.json({ limit: "10mb" }));
 
 // --------------------------------------
+// POS ROUTES
+// IMPORTANT: Keep before generic /api/:table routes.
+// --------------------------------------
+
+app.use("/api/pos", posRoutes);
+
+// --------------------------------------
 // AUTHENTICATION DISABLED
 // --------------------------------------
 
 // Authentication is intentionally disabled in this version.
-//
-// The following are NOT being used:
-// - JWT authentication
-// - Login route
-// - Registration route
-// - Authorization middleware
-// - Admin role restrictions
-//
-// If you enable authentication in the future, add the middleware
-// and protect the relevant routes before making the API public.
+// Do not use this configuration for a live public POS without
+// adding authentication and appropriate cashier/admin permissions.
 
 // --------------------------------------
 // DATABASE TABLES AND ALLOWED COLUMNS
@@ -95,19 +98,19 @@ const TABLES = {
   ],
 
   customers: [
-  "id",
-  "name",
-  "email",
-  "phone",
-  "company",
-  "address",
-  "customer_type",
-  "status",
-  "notes",
-  "is_favourite",
-  "created_date",
-  "updated_date",
-  "created_by_id",
+    "id",
+    "name",
+    "email",
+    "phone",
+    "company",
+    "address",
+    "customer_type",
+    "status",
+    "notes",
+    "is_favourite",
+    "created_date",
+    "updated_date",
+    "created_by_id",
   ],
 
   supplier_categories: [
@@ -152,21 +155,22 @@ const TABLES = {
     "updated_date",
     "created_by_id",
   ],
+
   stock_movements: [
-  "id",
-  "product_id",
-  "product_name",
-  "movement_type",
-  "quantity",
-  "previous_quantity",
-  "new_quantity",
-  "reference",
-  "notes",
-  "warehouse_location",
-  "created_date",
-  "updated_date",
-  "created_by_id",
-],
+    "id",
+    "product_id",
+    "product_name",
+    "movement_type",
+    "quantity",
+    "previous_quantity",
+    "new_quantity",
+    "reference",
+    "notes",
+    "warehouse_location",
+    "created_date",
+    "updated_date",
+    "created_by_id",
+  ],
 
   product_categories: [
     "id",
@@ -257,8 +261,6 @@ app.get("/api/:table", async (req, res) => {
     const values = [];
     const conditions = [];
 
-    // Optional JSON filter:
-    // ?filter={"status":"active"}
     if (req.query.filter) {
       let filter;
 
@@ -271,7 +273,10 @@ app.get("/api/:table", async (req, res) => {
       }
 
       for (const [key, value] of Object.entries(filter)) {
-        if (!allowedColumns.includes(key) || key === "id" && value === undefined) {
+        if (
+          !allowedColumns.includes(key) ||
+          (key === "id" && value === undefined)
+        ) {
           continue;
         }
 
@@ -284,20 +289,20 @@ app.get("/api/:table", async (req, res) => {
       sql += ` WHERE ${conditions.join(" AND ")}`;
     }
 
-    // Sorting:
-    // ?sort=-created_date means newest first.
-    // ?sort=name means alphabetical.
     const sortValue = req.query.sort || "-created_date";
     const descending = sortValue.startsWith("-");
-    const sortColumn = descending ? sortValue.slice(1) : sortValue;
+    const sortColumn = descending
+      ? sortValue.slice(1)
+      : sortValue;
 
     if (allowedColumns.includes(sortColumn)) {
-      sql += ` ORDER BY "${sortColumn}" ${descending ? "DESC" : "ASC"}`;
+      sql += ` ORDER BY "${sortColumn}" ${
+        descending ? "DESC" : "ASC"
+      }`;
     } else if (allowedColumns.includes("created_date")) {
       sql += ` ORDER BY "created_date" DESC`;
     }
 
-    // Optional limit
     const requestedLimit = Number.parseInt(req.query.limit, 10);
 
     if (Number.isFinite(requestedLimit) && requestedLimit > 0) {
@@ -320,7 +325,6 @@ app.get("/api/:table", async (req, res) => {
 
 // --------------------------------------
 // GET RECORD COUNT
-// Example: GET /api/products/count
 // --------------------------------------
 
 app.get("/api/:table/count", async (req, res) => {
@@ -350,7 +354,6 @@ app.get("/api/:table/count", async (req, res) => {
 
 // --------------------------------------
 // GET ONE RECORD
-// Example: GET /api/products/1
 // --------------------------------------
 
 app.get("/api/stock_movements/edit-capabilities", (req, res) => {
@@ -391,13 +394,6 @@ app.get("/api/:table/:id", async (req, res) => {
 
 // --------------------------------------
 // CREATE RECORD
-// Example: POST /api/products
-// --------------------------------------
-
-
-// --------------------------------------
-// CREATE RECORD
-// SPECIAL STOCK MOVEMENT HANDLING
 // --------------------------------------
 
 app.post("/api/:table", async (req, res) => {
@@ -413,109 +409,11 @@ app.post("/api/:table", async (req, res) => {
   // STOCK MOVEMENT: ATOMIC STOCK UPDATE
   // --------------------------------------
 
+  if (table === "stock_movements") {
+    const client = await pool.connect();
 
-if (table === "stock_movements") {
-  const client = await pool.connect();
-
-  try {
-    const {
-      id,
-      product_id,
-      product_name,
-      type,
-      quantity,
-      reference,
-      supplier_id,
-      supplier_name,
-      customer_id,
-      customer_name,
-      unit_price,
-      purpose,
-      destination,
-      sale_price,
-      purchase_price,
-      profit,
-      notes,
-      created_by_id,
-    } = req.body;
-
-    // 1. Validate movement data
-    if (!product_id) {
-      return res.status(400).json({
-        message: "Product ID is required",
-      });
-    }
-
-    if (!["inbound", "outbound"].includes(type)) {
-      return res.status(400).json({
-        message: "Movement type must be inbound or outbound",
-      });
-    }
-
-    const amount = Math.abs(Number(quantity));
-
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return res.status(400).json({
-        message: "Quantity must be greater than zero",
-      });
-    }
-
-    // 2. Start transaction
-    await client.query("BEGIN");
-
-    // 3. Lock product row to prevent simultaneous stock updates
-    const productResult = await client.query(
-      `SELECT id, name, quantity
-       FROM products
-       WHERE id = $1
-       FOR UPDATE`,
-      [product_id]
-    );
-
-    if (productResult.rows.length === 0) {
-      await client.query("ROLLBACK");
-
-      return res.status(404).json({
-        message: "Product not found",
-      });
-    }
-
-    const product = productResult.rows[0];
-
-    const previousQuantity = Number(product.quantity || 0);
-
-    // 4. Calculate new stock quantity
-    const signedQuantity =
-      type === "inbound" ? amount : -amount;
-
-    const newQuantity = previousQuantity + signedQuantity;
-
-    // 5. Prevent negative inventory
-    if (newQuantity < 0) {
-      await client.query("ROLLBACK");
-
-      return res.status(400).json({
-        message: `Insufficient stock. Available: ${previousQuantity}`,
-      });
-    }
-
-    // 6. Update product quantity
-    await client.query(
-      `UPDATE products
-       SET quantity = $1,
-           status = $2,
-           updated_date = NOW()
-       WHERE id = $3`,
-      [
-        newQuantity,
-        newQuantity <= 0 ? "out_of_stock" : "active",
-        product_id,
-      ]
-    );
-
-    // 7. Insert stock movement using your ACTUAL database columns
-    const movementResult = await client.query(
-      `INSERT INTO stock_movements (
+    try {
+      const {
         id,
         product_id,
         product_name,
@@ -533,66 +431,151 @@ if (table === "stock_movements") {
         purchase_price,
         profit,
         notes,
-        created_date,
-        updated_date,
-        created_by_id
-      )
-      VALUES (
-        $1, $2, $3, $4, $5,
-        $6, $7, $8, $9, $10,
-        $11, $12, $13, $14, $15,
-        $16, $17, NOW(), NOW(), $18
-      )
-      RETURNING *`,
-      [
-        id || randomUUID(),
-        product_id,
-        product_name || product.name,
-        type,
-        signedQuantity,
-        reference || null,
-        supplier_id || null,
-        supplier_name || null,
-        customer_id || null,
-        customer_name || null,
-        unit_price ?? null,
-        purpose || null,
-        destination || null,
-        sale_price ?? null,
-        purchase_price ?? null,
-        profit ?? null,
-        notes || null,
-        created_by_id || null,
-      ]
-    );
+        created_by_id,
+      } = req.body;
 
-    // 8. Commit both changes
-    await client.query("COMMIT");
+      if (!product_id) {
+        return res.status(400).json({
+          message: "Product ID is required",
+        });
+      }
 
-    return res.status(201).json({
-      message: "Stock movement recorded successfully",
-      movement: movementResult.rows[0],
-      product: {
-        ...product,
-        quantity: newQuantity,
-      },
-    });
+      if (!["inbound", "outbound"].includes(type)) {
+        return res.status(400).json({
+          message: "Movement type must be inbound or outbound",
+        });
+      }
 
-  } catch (error) {
-    await client.query("ROLLBACK");
+      const amount = Math.abs(Number(quantity));
 
-    console.error("Stock movement error:", error);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({
+          message: "Quantity must be greater than zero",
+        });
+      }
 
-    return res.status(500).json({
-      message: "Could not record stock movement",
-      error: error.message,
-    });
+      await client.query("BEGIN");
 
-  } finally {
-    client.release();
+      const productResult = await client.query(
+        `SELECT id, name, quantity
+         FROM products
+         WHERE id = $1
+         FOR UPDATE`,
+        [product_id]
+      );
+
+      if (productResult.rows.length === 0) {
+        await client.query("ROLLBACK");
+
+        return res.status(404).json({
+          message: "Product not found",
+        });
+      }
+
+      const product = productResult.rows[0];
+      const previousQuantity = Number(product.quantity || 0);
+
+      const signedQuantity =
+        type === "inbound" ? amount : -amount;
+
+      const newQuantity = previousQuantity + signedQuantity;
+
+      if (newQuantity < 0) {
+        await client.query("ROLLBACK");
+
+        return res.status(400).json({
+          message: `Insufficient stock. Available: ${previousQuantity}`,
+        });
+      }
+
+      await client.query(
+        `UPDATE products
+         SET quantity = $1,
+             status = $2,
+             updated_date = NOW()
+         WHERE id = $3`,
+        [
+          newQuantity,
+          newQuantity <= 0 ? "out_of_stock" : "active",
+          product_id,
+        ]
+      );
+
+      const movementResult = await client.query(
+        `INSERT INTO stock_movements (
+          id,
+          product_id,
+          product_name,
+          type,
+          quantity,
+          reference,
+          supplier_id,
+          supplier_name,
+          customer_id,
+          customer_name,
+          unit_price,
+          purpose,
+          destination,
+          sale_price,
+          purchase_price,
+          profit,
+          notes,
+          created_date,
+          updated_date,
+          created_by_id
+        )
+        VALUES (
+          $1, $2, $3, $4, $5,
+          $6, $7, $8, $9, $10,
+          $11, $12, $13, $14, $15,
+          $16, $17, NOW(), NOW(), $18
+        )
+        RETURNING *`,
+        [
+          id || randomUUID(),
+          product_id,
+          product_name || product.name,
+          type,
+          signedQuantity,
+          reference || null,
+          supplier_id || null,
+          supplier_name || null,
+          customer_id || null,
+          customer_name || null,
+          unit_price ?? null,
+          purpose || null,
+          destination || null,
+          sale_price ?? null,
+          purchase_price ?? null,
+          profit ?? null,
+          notes || null,
+          created_by_id || null,
+        ]
+      );
+
+      await client.query("COMMIT");
+
+      return res.status(201).json({
+        message: "Stock movement recorded successfully",
+        movement: movementResult.rows[0],
+        product: {
+          ...product,
+          quantity: newQuantity,
+        },
+      });
+    } catch (error) {
+      await client.query("ROLLBACK");
+
+      console.error("Stock movement error:", error);
+
+      return res.status(500).json({
+        message: "Could not record stock movement",
+        error: error.message,
+      });
+    } finally {
+      client.release();
+    }
   }
-}
-
 
   // --------------------------------------
   // NORMAL CREATE FOR OTHER TABLES
@@ -625,7 +608,7 @@ if (table === "stock_movements") {
     const values = Object.values(data);
 
     const columnSQL = columns
-      .map(column => `"${column}"`)
+      .map((column) => `"${column}"`)
       .join(", ");
 
     const placeholderSQL = columns
@@ -641,7 +624,6 @@ if (table === "stock_movements") {
     const result = await pool.query(sql, values);
 
     res.status(201).json(result.rows[0]);
-
   } catch (error) {
     console.error(`POST /api/${table}:`, error);
 
@@ -652,10 +634,8 @@ if (table === "stock_movements") {
   }
 });
 
-
 // --------------------------------------
 // UPDATE RECORD
-// Example: PATCH /api/products/1
 // --------------------------------------
 
 app.patch("/api/:table/:id", async (req, res) => {
@@ -669,14 +649,26 @@ app.patch("/api/:table/:id", async (req, res) => {
 
   if (table === "stock_movements") {
     let client;
+
     try {
       client = await pool.connect();
-      const movement = await updateStockMovement(client, id, req.body);
+
+      const movement = await updateStockMovement(
+        client,
+        id,
+        req.body
+      );
+
       return res.json(movement);
     } catch (error) {
-      if (!error.status) console.error("Stock movement update error:", error);
+      if (!error.status) {
+        console.error("Stock movement update error:", error);
+      }
+
       return res.status(error.status || 500).json({
-        message: error.status ? error.message : "Could not update stock movement",
+        message: error.status
+          ? error.message
+          : "Could not update stock movement",
       });
     } finally {
       if (client) client.release();
@@ -735,19 +727,32 @@ app.patch("/api/:table/:id", async (req, res) => {
 
 // --------------------------------------
 // DELETE RECORD
-// Example: DELETE /api/products/1
 // --------------------------------------
 
 app.delete("/api/stock_movements/:id/reverse", async (req, res) => {
   let client;
+
   try {
     client = await pool.connect();
-    const record = await deleteStockMovement(client, req.params.id);
-    return res.json({ message: "Stock movement deleted and stock reversed", record });
+
+    const record = await deleteStockMovement(
+      client,
+      req.params.id
+    );
+
+    return res.json({
+      message: "Stock movement deleted and stock reversed",
+      record,
+    });
   } catch (error) {
-    if (!error.status) console.error("Stock movement deletion error:", error);
+    if (!error.status) {
+      console.error("Stock movement deletion error:", error);
+    }
+
     return res.status(error.status || 500).json({
-      message: error.status ? error.message : "Could not delete stock movement",
+      message: error.status
+        ? error.message
+        : "Could not delete stock movement",
     });
   } finally {
     if (client) client.release();
@@ -765,7 +770,8 @@ app.delete("/api/:table/:id", async (req, res) => {
 
   if (table === "stock_movements") {
     return res.status(405).json({
-      message: "Use the stock movement reversal endpoint to delete a movement",
+      message:
+        "Use the stock movement reversal endpoint to delete a movement",
     });
   }
 
