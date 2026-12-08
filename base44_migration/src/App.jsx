@@ -8,6 +8,7 @@ import PageNotFound from './lib/PageNotFound';
 import CustomerTransactions from './pages/CustomerTransactions';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import LocalAuth from '@/components/LocalAuth';
+import POS from "./pages/POS";
 
 const { Pages, Layout, mainPage } = pagesConfig;
 const mainPageKey = mainPage ?? Object.keys(Pages)[0];
@@ -52,6 +53,7 @@ const AuthenticatedApp = () => {
       ))}
       <Route path="/CustomerTransactions" element={<LayoutWrapper currentPageName="CustomerTransactions"><CustomerTransactions /></LayoutWrapper>} />
       <Route path="*" element={<PageNotFound />} />
+      <Route path="/pos" element={<POS />} />
     </Routes>
   );
 };
