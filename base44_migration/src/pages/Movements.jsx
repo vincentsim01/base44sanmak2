@@ -15,6 +15,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import MovementEditForm from "@/components/products/MovementEditForm";
+import { convertFromStored, formatPrice, formatPriceFromStored, useCurrency } from "@/lib/currency";
 
 import {
   Search,
@@ -54,11 +55,15 @@ const purposeLabels = {
   other: "Other",
 };
 
+const hasPrice = (value) =>
+  value != null && value !== "" && Number.isFinite(Number(value));
+
 export default function Movements() {
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [editingMovement, setEditingMovement] = useState(null);
   const [deleteError, setDeleteError] = useState("");
+  const currency = useCurrency();
   const queryClient = useQueryClient();
   const updateMovement = useMutation({
     mutationFn: ({ id, data }) => db.entities.StockMovement.update(id, data),
@@ -115,6 +120,18 @@ export default function Movements() {
 
     return matchesSearch && matchesType;
   });
+
+  const totalSpend = filteredMovements.reduce((total, movement) => {
+    const unitCost = movement.type === "inbound"
+      ? movement.unit_price
+      : movement.purchase_price;
+    if (!hasPrice(unitCost)) return total;
+
+    const movementSpend = Math.abs(Number(movement.quantity) || 0) * Number(unitCost);
+    return total + (movement.type === "inbound"
+      ? convertFromStored(movementSpend, "IDR")
+      : movementSpend);
+  }, 0);
 
   if (isLoading) {
     return (
@@ -176,6 +193,8 @@ export default function Movements() {
                 <th className="p-4">Product</th>
                 <th className="p-4">Movement</th>
                 <th className="p-4">Quantity</th>
+                <th className="p-4">Price / unit</th>
+                <th className="p-4">Total Spend</th>
                 <th className="p-4">Purpose</th>
                 <th className="p-4">Supplier / Vendor</th>
                 <th className="p-4">Customer</th>
@@ -192,6 +211,21 @@ export default function Movements() {
                   typeConfig[movement.type] || typeConfig.adjustment;
 
                 const Icon = config.icon;
+                const priceField = hasPrice(movement.sale_price)
+                  ? "sale_price"
+                  : hasPrice(movement.purchase_price)
+                    ? "purchase_price"
+                    : hasPrice(movement.unit_price)
+                      ? "unit_price"
+                      : null;
+                const price = priceField ? Number(movement[priceField]) : NaN;
+                const spendField = movement.type === "inbound"
+                  ? "unit_price"
+                  : "purchase_price";
+                const unitCost = movement[spendField];
+                const spend = hasPrice(unitCost)
+                  ? Math.abs(Number(movement.quantity) || 0) * Number(unitCost)
+                  : null;
 
                 return (
                   <tr key={movement.id} className="border-t">
@@ -210,6 +244,22 @@ export default function Movements() {
 
                     <td className="p-4 font-semibold">
                       {movement.quantity ?? 0}
+                    </td>
+
+                    <td className="p-4">
+                      {Number.isFinite(price)
+                        ? priceField === "unit_price"
+                          ? formatPriceFromStored(price, currency.code)
+                          : formatPrice(price, currency.code)
+                        : "-"}
+                    </td>
+
+                    <td className="p-4">
+                      {spend == null
+                        ? "-"
+                        : movement.type === "inbound"
+                          ? formatPriceFromStored(spend, currency.code)
+                          : formatPrice(spend, currency.code)}
                     </td>
 
                     <td className="p-4">
@@ -269,7 +319,7 @@ export default function Movements() {
               {filteredMovements.length === 0 && (
                 <tr>
                   <td
-                    colSpan={10}
+                    colSpan={12}
                     className="p-8 text-center text-gray-500"
                   >
                     No stock movements found.
@@ -282,7 +332,7 @@ export default function Movements() {
       </Card>
 
       <p className="text-sm text-gray-500">
-        Showing {filteredMovements.length} stock movements.
+        Showing {filteredMovements.length} stock movements · Total spend for priced movements: {formatPrice(totalSpend, currency.code)}
       </p>
       {editingMovement && (
         <MovementEditForm
