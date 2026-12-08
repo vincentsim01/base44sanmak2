@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import MovementEditForm from "@/components/products/MovementEditForm";
 import { convertFromStored, formatPrice, formatPriceFromStored, useCurrency } from "@/lib/currency";
 import { groupMovements } from "./movementGroups";
+import { getMovementValue, summarizeMovementValues } from "./movementValue";
 
 import {
   Search,
@@ -213,6 +214,7 @@ export default function Movements() {
                 <th className="p-4">Quantity</th>
                 <th className="p-4">Price / unit</th>
                 <th className="p-4">Total Spend</th>
+                <th className="p-4">Total Received / Sold</th>
                 <th className="p-4">Purpose</th>
                 <th className="p-4">Supplier / Vendor</th>
                 <th className="p-4">Customer</th>
@@ -228,7 +230,7 @@ export default function Movements() {
                 <Fragment key={group.kind === "reference" ? `reference-${group.reference}` : `movement-${group.movement.id}`}>
                   {group.kind === "reference" && (
                     <tr className="border-t bg-slate-50">
-                      <td colSpan={12} className="p-4">
+                      <td colSpan={5} className="p-4">
                         <button
                           type="button"
                           className="font-medium text-slate-900 hover:underline"
@@ -238,6 +240,15 @@ export default function Movements() {
                           {expandedReferences.has(group.reference) ? "Hide" : "Show"} reference {group.reference} ({group.movements.length} {searchTerm || typeFilter !== "all" ? "matching " : ""}{group.movements.length === 1 ? "item" : "items"})
                         </button>
                       </td>
+                      <td className="p-4">
+                        {Object.entries(summarizeMovementValues(group.movements)).map(([kind, total]) => (
+                          <div key={kind}>
+                            {kind === "received" ? "Received" : "Sold"}: {total.priced ? formatPrice(total.amount, currency.code) : "-"}
+                            {total.missing > 0 && ` (${total.missing} unavailable)`}
+                          </div>
+                        ))}
+                      </td>
+                      <td colSpan={7} />
                     </tr>
                   )}
                   {(group.kind === "movement"
@@ -263,6 +274,7 @@ export default function Movements() {
                 const spend = hasPrice(unitCost)
                   ? Math.abs(Number(movement.quantity) || 0) * Number(unitCost)
                   : null;
+                const value = getMovementValue(movement);
 
                 return (
                   <tr key={movement.id} className="border-t">
@@ -297,6 +309,10 @@ export default function Movements() {
                         : movement.type === "inbound"
                           ? formatPriceFromStored(spend, currency.code)
                           : formatPrice(spend, currency.code)}
+                    </td>
+
+                    <td className="p-4">
+                      {value?.amount != null ? formatPrice(value.amount, currency.code) : "-"}
                     </td>
 
                     <td className="p-4">
@@ -358,7 +374,7 @@ export default function Movements() {
               {filteredMovements.length === 0 && (
                 <tr>
                   <td
-                    colSpan={12}
+                    colSpan={13}
                     className="p-8 text-center text-gray-500"
                   >
                     No stock movements found.
@@ -372,6 +388,9 @@ export default function Movements() {
 
       <p className="text-sm text-gray-500">
         Showing {filteredMovements.length} stock movements · Total spend for priced movements: {formatPrice(totalSpend, currency.code)}
+      </p>
+      <p className="text-sm text-gray-500">
+        Received values use supplier prices; sold values use sale prices before discounts. Missing prices are unavailable.
       </p>
       {editingMovement && (
         <MovementEditForm
