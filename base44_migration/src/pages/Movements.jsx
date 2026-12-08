@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { db } from "@/api/neonClient";
 
@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import MovementEditForm from "@/components/products/MovementEditForm";
 import { convertFromStored, formatPrice, formatPriceFromStored, useCurrency } from "@/lib/currency";
+import { groupMovements } from "./movementGroups";
 
 import {
   Search,
@@ -62,6 +63,7 @@ export default function Movements() {
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [editingMovement, setEditingMovement] = useState(null);
+  const [expandedReceipts, setExpandedReceipts] = useState(() => new Set());
   const [deleteError, setDeleteError] = useState("");
   const currency = useCurrency();
   const queryClient = useQueryClient();
@@ -103,9 +105,18 @@ export default function Movements() {
     queryFn: () =>
       db.entities.StockMovement.list({
         sort: "-created_date",
-        limit: 100,
       }),
   });
+
+  const movementGroups = groupMovements(filteredMovements);
+  const toggleReceipt = (reference) => {
+    setExpandedReceipts((previous) => {
+      const next = new Set(previous);
+      if (next.has(reference)) next.delete(reference);
+      else next.add(reference);
+      return next;
+    });
+  };
 
   const filteredMovements = movements.filter((movement) => {
     const search = searchTerm.toLowerCase();
@@ -206,7 +217,26 @@ export default function Movements() {
             </thead>
 
             <tbody>
-              {filteredMovements.map((movement) => {
+              {movementGroups.map((group) => (
+                <Fragment key={group.kind === "pos" ? `pos-${group.reference}` : `movement-${group.movement.id}`}>
+                  {group.kind === "pos" && (
+                    <tr className="border-t bg-slate-50">
+                      <td colSpan={12} className="p-4">
+                        <button
+                          type="button"
+                          className="font-medium text-slate-900 hover:underline"
+                          aria-expanded={expandedReceipts.has(group.reference)}
+                          onClick={() => toggleReceipt(group.reference)}
+                        >
+                          {expandedReceipts.has(group.reference) ? "Hide" : "Show"} POS receipt {group.reference} ({group.movements.length} {searchTerm || typeFilter !== "all" ? "matching " : ""}{group.movements.length === 1 ? "item" : "items"})
+                        </button>
+                      </td>
+                    </tr>
+                  )}
+                  {(group.kind === "movement"
+                    ? [group.movement]
+                    : expandedReceipts.has(group.reference) ? group.movements : []
+                  ).map((movement) => {
                 const config =
                   typeConfig[movement.type] || typeConfig.adjustment;
 
@@ -314,7 +344,9 @@ export default function Movements() {
                     </td>
                   </tr>
                 );
-              })}
+                  })}
+                </Fragment>
+              ))}
 
               {filteredMovements.length === 0 && (
                 <tr>
