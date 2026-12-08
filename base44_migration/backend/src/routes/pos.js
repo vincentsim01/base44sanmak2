@@ -286,31 +286,32 @@ router.post("/checkout", async (req, res) => {
           id,
           product_id,
           product_name,
-          movement_type,
+          type,
           quantity,
-          previous_quantity,
-          new_quantity,
           reference,
+          customer_id,
+          customer_name,
+          purpose,
+          sale_price,
           notes,
-          warehouse_location,
           created_date,
           updated_date,
           created_by_id
         )
         VALUES (
-          $1, $2, $3, 'outbound', $4, $5, $6,
-          $7, $8, $9, NOW(), NOW(), $10
+          $1, $2, $3, 'outbound', $4, $5, $6, $7,
+          'sale', $8, $9, NOW(), NOW(), $10
         )`,
         [
           randomUUID(),
           item.product_id,
           item.product_name,
           -item.quantity,
-          item.previous_quantity,
-          item.new_quantity,
           receiptNumber,
+          customer_id,
+          customer_name,
+          item.unit_price,
           `POS Sale - ${receiptNumber}`,
-          item.warehouse_location,
           created_by_id,
         ]
       );
