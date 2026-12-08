@@ -1,4 +1,3 @@
-```jsx
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import {
@@ -29,6 +28,7 @@ const adminNavItems = [
 
 const userNavItems = [
   { name: "Products", page: "Products", icon: Package },
+  { name: "POS", page: "POS", icon: ShoppingCart },
 ];
 
 export default function Layout({ children, currentPageName }) {
@@ -145,4 +145,3 @@ export default function Layout({ children, currentPageName }) {
     </div>
   );
 }
-```
