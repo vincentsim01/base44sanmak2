@@ -10,15 +10,13 @@ import {
   Receipt,
   RefreshCw,
   Package,
+  X,
+  Palette,
 } from "lucide-react";
 
 const API_URL =
   import.meta.env.VITE_API_URL ||
   "https://base44sanmak2.onrender.com";
-
-// ------------------------------------
-// FORMAT RUPIAH
-// ------------------------------------
 
 const formatRupiah = (value) =>
   new Intl.NumberFormat("id-ID", {
@@ -27,10 +25,7 @@ const formatRupiah = (value) =>
     maximumFractionDigits: 0,
   }).format(Number(value) || 0);
 
-// ------------------------------------
-// NORMALIZE PRODUCT API RESPONSE
-// ------------------------------------
-
+// Supports API responses containing products and nested variants.
 function getProductList(response) {
   if (Array.isArray(response)) return response;
   if (Array.isArray(response.data)) return response.data;
@@ -39,43 +34,37 @@ function getProductList(response) {
   return [];
 }
 
-// ------------------------------------
-// CONVERT REGULAR PRODUCTS
-// ------------------------------------
-
+// Convert parent products into individual sellable color variants.
 function getSellableProducts(products) {
-  return products.map((product) => ({
-    cart_key: `product-${product.id}`,
+  return products.flatMap((product) => {
+    const variants = Array.isArray(product.variants)
+      ? product.variants
+      : [];
 
-    product_id: product.id,
+    return variants.map((variant) => ({
+      cart_key: `variant-${variant.id}`,
+      product_id: product.id,
+      variant_id: variant.id,
 
-    name: product.name || "Unnamed Product",
-    color: product.color || "Default",
+      name: product.name || "Unnamed Product",
+      color: variant.color || "Default",
 
-    sku: product.sku || "",
+      sku: variant.sku || "",
+      unit_price: Number(variant.unit_price) || 0,
+      quantity: Number(variant.quantity) || 0,
 
-    unit_price: Number(product.unit_price) || 0,
+      image_url:
+        variant.image_url || product.image_url || "",
 
-    quantity: Number(product.quantity) || 0,
+      category: product.category || "",
+      brand: product.brand || "",
 
-    image_url: product.image_url || "",
-
-    category: product.category || "",
-    brand: product.brand || "",
-
-    status: product.status || "active",
-  }));
+      status: variant.status || "active",
+    }));
+  });
 }
 
-// ------------------------------------
-// POS COMPONENT
-// ------------------------------------
-
 export default function POS() {
-  // ------------------------------------
-  // STATE
-  // ------------------------------------
-
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
 
@@ -97,19 +86,16 @@ export default function POS() {
   const [amountPaid, setAmountPaid] = useState("");
   const [discount, setDiscount] = useState("0");
 
-  // ------------------------------------
-  // LOAD PRODUCTS
-  // ------------------------------------
+  // Selected product and color
+  const [selectedProduct, setSelectedProduct] = useState(null);
 
+  // LOAD PRODUCTS
   const loadProducts = async () => {
     setLoadingProducts(true);
     setError("");
 
     try {
-      const response = await fetch(
-        `${API_URL}/api/products`
-      );
-
+      const response = await fetch(`${API_URL}/api/products`);
       const result = await response.json();
 
       if (!response.ok) {
@@ -120,9 +106,7 @@ export default function POS() {
 
       setProducts(getProductList(result));
     } catch (err) {
-      setError(
-        err.message || "Unable to connect to the server."
-      );
+      setError(err.message || "Unable to connect to server.");
     } finally {
       setLoadingProducts(false);
     }
@@ -132,19 +116,13 @@ export default function POS() {
     loadProducts();
   }, []);
 
-  // ------------------------------------
-  // SELLABLE PRODUCTS
-  // ------------------------------------
-
+  // SELLABLE VARIANTS
   const sellableItems = useMemo(
     () => getSellableProducts(products),
     [products]
   );
 
-  // ------------------------------------
   // CATEGORIES
-  // ------------------------------------
-
   const categories = useMemo(() => {
     const values = sellableItems
       .map((item) => item.category)
@@ -153,10 +131,7 @@ export default function POS() {
     return ["All", ...new Set(values)];
   }, [sellableItems]);
 
-  // ------------------------------------
-  // SEARCH AND FILTER
-  // ------------------------------------
-
+  // SEARCH
   const filteredItems = useMemo(() => {
     return sellableItems.filter((item) => {
       const searchText = search.toLowerCase().trim();
@@ -168,26 +143,20 @@ export default function POS() {
         item.brand.toLowerCase().includes(searchText);
 
       const matchesCategory =
-        category === "All" ||
-        item.category === category;
-
-      const isActive = item.status === "active";
+        category === "All" || item.category === category;
 
       return (
         matchesSearch &&
         matchesCategory &&
-        isActive
+        item.status === "active"
       );
     });
   }, [sellableItems, search, category]);
 
-  // ------------------------------------
   // CART TOTALS
-  // ------------------------------------
-
   const subtotal = cart.reduce(
-    (total, item) =>
-      total + item.unit_price * item.quantity,
+    (sum, item) =>
+      sum + item.unit_price * item.quantity,
     0
   );
 
@@ -196,44 +165,30 @@ export default function POS() {
     Number(discount) || 0
   );
 
-  const total = Math.max(
-    0,
-    subtotal - discountValue
-  );
+  const total = Math.max(0, subtotal - discountValue);
 
-  const paid = Math.max(
-    0,
-    Number(amountPaid) || 0
-  );
+  const paid = Math.max(0, Number(amountPaid) || 0);
 
   const change = Math.max(0, paid - total);
 
-  // ------------------------------------
-  // ADD ITEM TO CART
-  // ------------------------------------
-
+  // ADD VARIANT TO CART
   const addToCart = (item) => {
     setError("");
     setSuccess("");
 
     if (item.quantity <= 0) {
-      setError(
-        `${item.name} is out of stock.`
-      );
+      setError(`${item.name} (${item.color}) is out of stock.`);
       return;
     }
 
     setCart((currentCart) => {
       const existing = currentCart.find(
-        (cartItem) =>
-          cartItem.cart_key === item.cart_key
+        (cartItem) => cartItem.cart_key === item.cart_key
       );
 
       if (existing) {
         if (existing.quantity >= item.quantity) {
-          setError(
-            `Not enough stock for ${item.name}.`
-          );
+          setError(`Not enough stock for ${item.name} (${item.color}).`);
           return currentCart;
         }
 
@@ -251,8 +206,8 @@ export default function POS() {
         ...currentCart,
         {
           cart_key: item.cart_key,
-
           product_id: item.product_id,
+          variant_id: item.variant_id,
 
           name: item.name,
           color: item.color,
@@ -264,85 +219,58 @@ export default function POS() {
         },
       ];
     });
+
+    setSelectedProduct(null);
   };
 
-  // ------------------------------------
-  // UPDATE CART QUANTITY
-  // ------------------------------------
-
+  // UPDATE QUANTITY
   const updateQuantity = (cartKey, amount) => {
     setError("");
 
     setCart((currentCart) =>
       currentCart
         .map((item) => {
-          if (item.cart_key !== cartKey) {
-            return item;
-          }
+          if (item.cart_key !== cartKey) return item;
 
-          const nextQuantity =
-            item.quantity + amount;
+          const nextQuantity = item.quantity + amount;
 
-          if (nextQuantity <= 0) {
-            return null;
-          }
+          if (nextQuantity <= 0) return null;
 
           if (nextQuantity > item.available_stock) {
-            setError(
-              `Not enough stock for ${item.name}.`
-            );
+            setError(`Not enough stock for ${item.name} (${item.color}).`);
             return item;
           }
 
-          return {
-            ...item,
-            quantity: nextQuantity,
-          };
+          return { ...item, quantity: nextQuantity };
         })
         .filter(Boolean)
     );
   };
 
-  // ------------------------------------
-  // REMOVE ITEM FROM CART
-  // ------------------------------------
-
+  // REMOVE ITEM
   const removeFromCart = (cartKey) => {
     setCart((currentCart) =>
-      currentCart.filter(
-        (item) => item.cart_key !== cartKey
-      )
+      currentCart.filter((item) => item.cart_key !== cartKey)
     );
   };
 
-  // ------------------------------------
   // CHECKOUT
-  // ------------------------------------
-
   const handleCheckout = async () => {
     setError("");
     setSuccess("");
 
     if (cart.length === 0) {
-      setError(
-        "Please add at least one product to the cart."
-      );
+      setError("Please add at least one product.");
       return;
     }
 
     if (discountValue > subtotal) {
-      setError(
-        "Discount cannot be greater than the subtotal."
-      );
+      setError("Discount cannot exceed subtotal.");
       return;
     }
 
     if (paid < total) {
-      setError(
-        paymentMethod === "cash"
-          ? "Cash received must be equal to or greater than the total."
-          : "Amount paid must cover the total."
-      );
+      setError("Amount received must cover the total.");
       return;
     }
 
@@ -350,15 +278,14 @@ export default function POS() {
 
     try {
       const checkoutData = {
-        customer_name:
-          customerName.trim() || "Walk-in Customer",
-
+        customer_name: customerName.trim() || "Walk-in Customer",
         payment_method: paymentMethod,
         amount_paid: paid,
         discount: discountValue,
 
         items: cart.map((item) => ({
           product_id: item.product_id,
+          variant_id: item.variant_id,
           quantity: item.quantity,
         })),
 
@@ -371,11 +298,9 @@ export default function POS() {
         `${API_URL}/api/pos/checkout`,
         {
           method: "POST",
-
           headers: {
             "Content-Type": "application/json",
           },
-
           body: JSON.stringify(checkoutData),
         }
       );
@@ -383,9 +308,7 @@ export default function POS() {
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          result.message || "Checkout failed."
-        );
+        throw new Error(result.message || "Checkout failed.");
       }
 
       const receiptNumber =
@@ -394,9 +317,7 @@ export default function POS() {
         result.data?.receipt_number ||
         "Sale completed";
 
-      setSuccess(
-        `Payment successful! Receipt: ${receiptNumber}`
-      );
+      setSuccess(`Payment successful! Receipt: ${receiptNumber}`);
 
       setCart([]);
       setAmountPaid("");
@@ -405,32 +326,24 @@ export default function POS() {
 
       await loadProducts();
     } catch (err) {
-      setError(
-        err.message || "Checkout failed. Please try again."
-      );
+      setError(err.message || "Checkout failed.");
     } finally {
       setCheckingOut(false);
     }
   };
-
-  // ------------------------------------
-  // UI
-  // ------------------------------------
 
   return (
     <div className="min-h-screen bg-slate-100 p-4 md:p-6">
       <div className="mx-auto max-w-[1500px]">
 
         {/* HEADER */}
-
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">
               Point of Sale
             </h1>
-
             <p className="mt-1 text-sm text-slate-500">
-              Select products and process customer payments.
+              Select products, choose colors and process payments.
             </p>
           </div>
 
@@ -441,17 +354,13 @@ export default function POS() {
           >
             <RefreshCw
               size={16}
-              className={
-                loadingProducts ? "animate-spin" : ""
-              }
+              className={loadingProducts ? "animate-spin" : ""}
             />
-
             Refresh products
           </button>
         </div>
 
         {/* NOTIFICATIONS */}
-
         {error && (
           <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {error}
@@ -466,39 +375,28 @@ export default function POS() {
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_420px]">
 
-          {/* PRODUCT SECTION */}
-
+          {/* PRODUCTS */}
           <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
 
             <div className="mb-4 flex items-center gap-2">
-              <Search
-                size={20}
-                className="text-slate-500"
-              />
-
+              <Search size={20} className="text-slate-500" />
               <h2 className="text-lg font-semibold text-slate-900">
                 Products
               </h2>
-
               <span className="ml-auto text-sm text-slate-500">
-                {filteredItems.length} products
+                {filteredItems.length} color variants
               </span>
             </div>
-
-            {/* SEARCH */}
 
             <input
               type="text"
               value={search}
-              onChange={(event) =>
-                setSearch(event.target.value)
-              }
+              onChange={(event) => setSearch(event.target.value)}
               placeholder="Search product, color or SKU..."
               className="mb-4 w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
             />
 
             {/* CATEGORY FILTER */}
-
             <div className="mb-5 flex gap-2 overflow-x-auto pb-2">
               {categories.map((item) => (
                 <button
@@ -515,33 +413,27 @@ export default function POS() {
               ))}
             </div>
 
-            {/* PRODUCTS */}
-
+            {/* PRODUCT GRID */}
             {loadingProducts ? (
               <div className="py-16 text-center text-sm text-slate-500">
                 Loading products...
               </div>
             ) : filteredItems.length === 0 ? (
               <div className="py-16 text-center text-sm text-slate-500">
-                No products found.
+                No products or color variants found.
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-
                 {filteredItems.map((item) => {
-                  const stock = item.quantity;
-                  const outOfStock = stock <= 0;
+                  const outOfStock = item.quantity <= 0;
 
                   return (
                     <button
                       key={item.cart_key}
-                      onClick={() => addToCart(item)}
+                      onClick={() => setSelectedProduct(item)}
                       disabled={outOfStock}
                       className="overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition hover:border-blue-400 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
                     >
-
-                      {/* PRODUCT IMAGE */}
-
                       <div className="flex h-28 items-center justify-center bg-slate-100">
                         {item.image_url ? (
                           <img
@@ -550,26 +442,19 @@ export default function POS() {
                             className="h-full w-full object-contain"
                           />
                         ) : (
-                          <Package
-                            size={32}
-                            className="text-slate-300"
-                          />
+                          <Package size={32} className="text-slate-300" />
                         )}
                       </div>
 
-                      {/* PRODUCT DETAILS */}
-
                       <div className="p-3">
-
                         <p className="line-clamp-2 min-h-10 text-sm font-semibold text-slate-800">
                           {item.name}
                         </p>
 
-                        {item.color !== "Default" && (
-                          <span className="mt-1 inline-block rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700">
-                            {item.color}
-                          </span>
-                        )}
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700">
+                          <Palette size={12} />
+                          {item.color}
+                        </span>
 
                         <p className="mt-2 text-xs text-slate-400">
                           SKU: {item.sku || "-"}
@@ -579,50 +464,33 @@ export default function POS() {
                           {formatRupiah(item.unit_price)}
                         </p>
 
-                        <p
-                          className={`mt-2 text-xs ${
-                            outOfStock
-                              ? "text-red-600"
-                              : stock <= 5
-                                ? "text-orange-600"
-                                : "text-green-600"
-                          }`}
-                        >
-                          Stock: {stock}
+                        <p className={`mt-2 text-xs ${
+                          outOfStock ? "text-red-600" :
+                          item.quantity <= 5 ? "text-orange-600" :
+                          "text-green-600"
+                        }`}>
+                          Stock: {item.quantity}
                         </p>
-
                       </div>
                     </button>
                   );
                 })}
-
               </div>
             )}
           </section>
 
-          {/* CART SECTION */}
-
+          {/* CART */}
           <aside className="h-fit rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
 
             <div className="mb-5 flex items-center gap-2">
-              <ShoppingCart
-                size={20}
-                className="text-slate-600"
-              />
-
+              <ShoppingCart size={20} className="text-slate-600" />
               <h2 className="text-lg font-semibold text-slate-900">
                 Current Sale
               </h2>
-
               <span className="ml-auto rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-700">
-                {cart.reduce(
-                  (sum, item) => sum + item.quantity,
-                  0
-                )} items
+                {cart.reduce((sum, item) => sum + item.quantity, 0)} items
               </span>
             </div>
-
-            {/* CUSTOMER */}
 
             <label className="mb-2 block text-sm font-medium text-slate-700">
               Customer name
@@ -630,30 +498,19 @@ export default function POS() {
 
             <input
               value={customerName}
-              onChange={(event) =>
-                setCustomerName(event.target.value)
-              }
+              onChange={(event) => setCustomerName(event.target.value)}
               className="mb-4 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
               placeholder="Walk-in Customer"
             />
 
             {/* CART ITEMS */}
-
             <div className="mb-4 max-h-[340px] space-y-3 overflow-y-auto">
-
               {cart.length === 0 ? (
                 <div className="rounded-lg bg-slate-50 py-10 text-center">
-                  <ShoppingCart
-                    size={32}
-                    className="mx-auto mb-2 text-slate-300"
-                  />
-
-                  <p className="text-sm text-slate-500">
-                    Your cart is empty.
-                  </p>
-
+                  <ShoppingCart size={32} className="mx-auto mb-2 text-slate-300" />
+                  <p className="text-sm text-slate-500">Your cart is empty.</p>
                   <p className="mt-1 text-xs text-slate-400">
-                    Select a product to get started.
+                    Select a product and color to get started.
                   </p>
                 </div>
               ) : (
@@ -662,53 +519,36 @@ export default function POS() {
                     key={item.cart_key}
                     className="border-b border-slate-100 pb-3"
                   >
-
                     <div className="flex justify-between gap-3">
-
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-800">
                           {item.name}
                         </p>
-
-                        {item.color !== "Default" && (
-                          <p className="mt-1 text-xs text-blue-600">
-                            Color: {item.color}
-                          </p>
-                        )}
-
+                        <p className="mt-1 text-xs text-blue-600">
+                          Color: {item.color}
+                        </p>
                         <p className="mt-1 text-xs text-slate-500">
                           SKU: {item.sku}
                         </p>
-
                         <p className="mt-1 text-xs text-slate-500">
                           {formatRupiah(item.unit_price)} each
                         </p>
                       </div>
 
                       <button
-                        onClick={() =>
-                          removeFromCart(item.cart_key)
-                        }
+                        onClick={() => removeFromCart(item.cart_key)}
                         className="h-fit rounded p-1 text-red-500 hover:bg-red-50"
                         aria-label={`Remove ${item.name}`}
                       >
                         <Trash2 size={16} />
                       </button>
-
                     </div>
 
-                    {/* QUANTITY */}
-
                     <div className="mt-3 flex items-center justify-between">
-
                       <div className="flex items-center gap-3">
-
                         <button
-                          onClick={() =>
-                            updateQuantity(item.cart_key, -1)
-                          }
+                          onClick={() => updateQuantity(item.cart_key, -1)}
                           className="rounded-md border border-slate-300 p-1.5 hover:bg-slate-100"
-                          aria-label="Decrease quantity"
                         >
                           <Minus size={14} />
                         </button>
@@ -718,89 +558,58 @@ export default function POS() {
                         </span>
 
                         <button
-                          onClick={() =>
-                            updateQuantity(item.cart_key, 1)
-                          }
+                          onClick={() => updateQuantity(item.cart_key, 1)}
                           className="rounded-md border border-slate-300 p-1.5 hover:bg-slate-100"
-                          aria-label="Increase quantity"
                         >
                           <Plus size={14} />
                         </button>
-
                       </div>
 
                       <p className="text-sm font-semibold text-slate-800">
-                        {formatRupiah(
-                          item.unit_price * item.quantity
-                        )}
+                        {formatRupiah(item.unit_price * item.quantity)}
                       </p>
-
                     </div>
                   </div>
                 ))
               )}
             </div>
 
-            {/* PAYMENT DETAILS */}
-
+            {/* PAYMENT */}
             <div className="space-y-3 border-t border-slate-200 pt-4">
 
-              {/* SUBTOTAL */}
-
               <div className="flex justify-between text-sm">
-                <span className="text-slate-500">
-                  Subtotal
-                </span>
-
-                <span className="font-medium">
-                  {formatRupiah(subtotal)}
-                </span>
+                <span className="text-slate-500">Subtotal</span>
+                <span className="font-medium">{formatRupiah(subtotal)}</span>
               </div>
-
-              {/* DISCOUNT */}
 
               <div>
                 <label className="mb-1 block text-sm text-slate-500">
                   Discount (Rp)
                 </label>
-
                 <input
                   type="number"
                   min="0"
                   step="1"
                   value={discount}
-                  onChange={(event) =>
-                    setDiscount(event.target.value)
-                  }
-                  placeholder="Enter discount"
+                  onChange={(event) => setDiscount(event.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
                 />
               </div>
 
-              {/* TOTAL */}
-
               <div className="flex justify-between border-t border-slate-200 pt-3">
-                <span className="font-semibold text-slate-900">
-                  Total
-                </span>
-
+                <span className="font-semibold text-slate-900">Total</span>
                 <span className="text-xl font-bold text-blue-700">
                   {formatRupiah(total)}
                 </span>
               </div>
 
-              {/* PAYMENT METHOD */}
-
               <div>
                 <label className="mb-1 block text-sm font-medium text-slate-700">
                   Payment method
                 </label>
-
                 <select
                   value={paymentMethod}
-                  onChange={(event) =>
-                    setPaymentMethod(event.target.value)
-                  }
+                  onChange={(event) => setPaymentMethod(event.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
                 >
                   <option value="cash">Cash</option>
@@ -810,57 +619,39 @@ export default function POS() {
                 </select>
               </div>
 
-              {/* AMOUNT PAID */}
-
               <div>
                 <label className="mb-1 block text-sm font-medium text-slate-700">
                   Amount received (Rp)
                 </label>
-
                 <input
                   type="number"
                   min="0"
                   step="1"
                   value={amountPaid}
-                  onChange={(event) =>
-                    setAmountPaid(event.target.value)
-                  }
+                  onChange={(event) => setAmountPaid(event.target.value)}
                   placeholder="Enter amount, e.g. 100000"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
                 />
-
                 <p className="mt-1 text-xs text-slate-400">
-                  Enter numbers without thousand separators. Example: 100000 = Rp100.000.
+                  Enter numbers without thousand separators.
                 </p>
               </div>
 
-              {/* CHANGE */}
-
               <div className="flex justify-between rounded-lg bg-slate-50 p-3">
-                <span className="text-sm font-medium text-slate-600">
-                  Change
-                </span>
-
+                <span className="text-sm font-medium text-slate-600">Change</span>
                 <span className="font-bold text-green-700">
                   {formatRupiah(change)}
                 </span>
               </div>
 
-              {/* CHECKOUT */}
-
               <button
                 onClick={handleCheckout}
-                disabled={
-                  checkingOut || cart.length === 0
-                }
+                disabled={checkingOut || cart.length === 0}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-3.5 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
                 {checkingOut ? (
                   <>
-                    <RefreshCw
-                      size={18}
-                      className="animate-spin"
-                    />
+                    <RefreshCw size={18} className="animate-spin" />
                     Processing...
                   </>
                 ) : (
@@ -871,8 +662,6 @@ export default function POS() {
                 )}
               </button>
 
-              {/* CLEAR CART */}
-
               <button
                 onClick={() => {
                   setCart([]);
@@ -881,17 +670,83 @@ export default function POS() {
                   setDiscount("0");
                   setAmountPaid("");
                 }}
-                disabled={
-                  cart.length === 0 || checkingOut
-                }
+                disabled={cart.length === 0 || checkingOut}
                 className="w-full rounded-lg border border-slate-300 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
               >
                 Clear cart
               </button>
-
             </div>
           </aside>
         </div>
+
+        {/* COLOR SELECTION MODAL */}
+        {selectedProduct && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-lg font-bold text-slate-900">
+                  Add to Sale
+                </h2>
+                <button
+                  onClick={() => setSelectedProduct(null)}
+                  className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <p className="text-base font-semibold text-slate-800">
+                {selectedProduct.name}
+              </p>
+
+              <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4">
+                <p className="text-sm font-medium text-blue-800">
+                  Selected color
+                </p>
+                <p className="mt-1 text-lg font-bold text-blue-900">
+                  {selectedProduct.color}
+                </p>
+              </div>
+
+              <div className="mt-4 space-y-2">
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-500">SKU</span>
+                  <span className="font-medium">
+                    {selectedProduct.sku || "-"}
+                  </span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-500">Available stock</span>
+                  <span className="font-medium">
+                    {selectedProduct.quantity}
+                  </span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-500">Price</span>
+                  <span className="font-bold text-blue-700">
+                    {formatRupiah(selectedProduct.unit_price)}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                onClick={() => addToCart(selectedProduct)}
+                className="mt-6 w-full rounded-lg bg-blue-600 py-3 font-semibold text-white hover:bg-blue-700"
+              >
+                Add {selectedProduct.color} to Cart
+              </button>
+
+              <button
+                onClick={() => setSelectedProduct(null)}
+                className="mt-2 w-full rounded-lg border border-slate-300 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
       </div>
     </div>
   );
