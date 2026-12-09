@@ -35,34 +35,71 @@ function getProductList(response) {
 }
 
 // Convert parent products into individual sellable color variants.
+
 function getSellableProducts(products) {
   return products.flatMap((product) => {
     const variants = Array.isArray(product.variants)
       ? product.variants
       : [];
 
-    return variants.map((variant) => ({
-      cart_key: `variant-${variant.id}`,
-      product_id: product.id,
-      variant_id: variant.id,
+    // CASE 1: Product has variants
+    // Display every variant as a separate POS item.
+    if (variants.length > 0) {
+      return variants.map((variant) => ({
+        cart_key: `variant-${variant.id}`,
 
-      name: product.name || "Unnamed Product",
-      color: variant.color || "Default",
+        product_id: product.id,
+        variant_id: variant.id,
 
-      sku: variant.sku || "",
-      unit_price: Number(variant.unit_price) || 0,
-      quantity: Number(variant.quantity) || 0,
+        name: product.name || "Unnamed Product",
+        color: variant.color || "Default",
 
-      image_url:
-        variant.image_url || product.image_url || "",
+        sku: variant.sku || product.sku || "",
 
-      category: product.category || "",
-      brand: product.brand || "",
+        unit_price:
+          Number(variant.unit_price ?? product.unit_price) || 0,
 
-      status: variant.status || "active",
-    }));
+        quantity: Number(variant.quantity) || 0,
+
+        image_url:
+          variant.image_url || product.image_url || "",
+
+        category: product.category || "",
+        brand: product.brand || "",
+
+        status: variant.status || product.status || "active",
+      }));
+    }
+
+    // CASE 2: Product has NO variants
+    // Display the original product as one POS item.
+    return [
+      {
+        cart_key: `product-${product.id}`,
+
+        product_id: product.id,
+        variant_id: null,
+
+        name: product.name || "Unnamed Product",
+        color: "Default",
+
+        sku: product.sku || "",
+
+        unit_price: Number(product.unit_price) || 0,
+
+        quantity: Number(product.quantity) || 0,
+
+        image_url: product.image_url || "",
+
+        category: product.category || "",
+        brand: product.brand || "",
+
+        status: product.status || "active",
+      },
+    ];
   });
 }
+
 
 export default function POS() {
   const [products, setProducts] = useState([]);
