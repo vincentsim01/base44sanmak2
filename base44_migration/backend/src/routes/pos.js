@@ -1,11 +1,25 @@
+
 import express from "express";
 import { randomUUID } from "node:crypto";
 
 const router = express.Router();
 
+// ------------------------------------
+// FORMAT RUPIAH
+// ------------------------------------
+
+function formatRupiah(value) {
+  return new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(Number(value) || 0);
+}
+
+// ------------------------------------
 // POST /api/pos/checkout
-// Creates a sale, sale items, deducts product stock, and records
-// one outbound stock movement per product in a single DB transaction.
+// ------------------------------------
+
 router.post("/checkout", async (req, res) => {
   const pool = req.app.locals.pool;
 
@@ -27,7 +41,10 @@ router.post("/checkout", async (req, res) => {
     created_by_id = null,
   } = req.body || {};
 
-  // Validate request before acquiring a database connection.
+  // ------------------------------------
+  // VALIDATE REQUEST
+  // ------------------------------------
+
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({
       success: false,
@@ -59,18 +76,26 @@ router.post("/checkout", async (req, res) => {
     });
   }
 
-  // Work in integer cents to avoid common floating-point money errors.
-  const discountCents = Math.round(discountNumber * 100);
-  const paidCents = Math.round(paidNumber * 100);
+  // IDR is stored and calculated in whole Rupiah.
+  // This avoids unnecessary decimal-cent calculations.
+  const discountAmount = Math.round(discountNumber);
+  const paidAmount = Math.round(paidNumber);
 
-  // Combine duplicate product IDs so each product is locked and updated once.
+  // ------------------------------------
+  // VALIDATE AND COMBINE CART ITEMS
+  // ------------------------------------
+
   const cart = new Map();
 
   for (const item of items) {
     const productId = String(item?.product_id || "").trim();
     const quantity = Number(item?.quantity);
 
-    if (!productId || !Number.isSafeInteger(quantity) || quantity <= 0) {
+    if (
+      !productId ||
+      !Number.isSafeInteger(quantity) ||
+      quantity <= 0
+    ) {
       return res.status(400).json({
         success: false,
         message:
@@ -78,7 +103,8 @@ router.post("/checkout", async (req, res) => {
       });
     }
 
-    const combinedQuantity = (cart.get(productId) || 0) + quantity;
+    const combinedQuantity =
+      (cart.get(productId) || 0) + quantity;
 
     if (!Number.isSafeInteger(combinedQuantity)) {
       return res.status(400).json({
@@ -90,29 +116,45 @@ router.post("/checkout", async (req, res) => {
     cart.set(productId, combinedQuantity);
   }
 
-  const client = await pool.connect();
-  let transactionStarted = false;
+  // ------------------------------------
+  // START DATABASE TRANSACTION
+  // ------------------------------------
+
+  let client;
 
   try {
+    client = await pool.connect();
+
     await client.query("BEGIN");
-    transactionStarted = true;
 
     const saleId = randomUUID();
+
     const receiptNumber = `POS-${Date.now()}-${randomUUID()
       .slice(0, 6)
       .toUpperCase()}`;
 
     const saleItems = [];
-    let subtotalCents = 0;
 
-    // Lock product rows in a stable order to reduce deadlock risk.
+    let subtotal = 0;
+
+    // Sort product IDs to reduce deadlock risk.
     const productIds = [...cart.keys()].sort();
+
+    // ------------------------------------
+    // FETCH AND LOCK PRODUCTS
+    // ------------------------------------
 
     for (const productId of productIds) {
       const requestedQuantity = cart.get(productId);
 
       const productResult = await client.query(
-        `SELECT id, name, sku, quantity, unit_price, warehouse_location
+        `SELECT
+          id,
+          name,
+          sku,
+          quantity,
+          unit_price,
+          warehouse_location
          FROM products
          WHERE id = $1
          FOR UPDATE`,
@@ -120,23 +162,35 @@ router.post("/checkout", async (req, res) => {
       );
 
       if (productResult.rows.length === 0) {
-        const error = new Error(`Product ${productId} was not found`);
+        const error = new Error(
+          `Product ${productId} was not found`
+        );
+
         error.status = 404;
         throw error;
       }
 
       const product = productResult.rows[0];
+
       const availableStock = Number(product.quantity);
       const unitPrice = Number(product.unit_price);
 
       if (
         !Number.isSafeInteger(availableStock) ||
-        availableStock < 0 ||
+        availableStock < 0
+      ) {
+        throw new Error(
+          `Invalid stock quantity for ${product.name}`
+        );
+      }
+
+      if (
+        !Number.isSafeInteger(Math.round(unitPrice)) ||
         !Number.isFinite(unitPrice) ||
         unitPrice < 0
       ) {
         throw new Error(
-          `Invalid stock quantity or unit price for ${product.name}`
+          `Invalid unit price for ${product.name}`
         );
       }
 
@@ -144,20 +198,26 @@ router.post("/checkout", async (req, res) => {
         const error = new Error(
           `Insufficient stock for ${product.name}. Available: ${availableStock}, requested: ${requestedQuantity}`
         );
+
         error.status = 400;
         throw error;
       }
 
-      const unitPriceCents = Math.round(unitPrice * 100);
-      const itemSubtotalCents = unitPriceCents * requestedQuantity;
+      // Use whole Rupiah for POS calculations.
+      const finalUnitPrice = Math.round(unitPrice);
 
-      if (!Number.isSafeInteger(itemSubtotalCents)) {
-        throw new Error(`Sale amount is too large for ${product.name}`);
+      const itemSubtotal =
+        finalUnitPrice * requestedQuantity;
+
+      if (!Number.isSafeInteger(itemSubtotal)) {
+        throw new Error(
+          `Sale amount is too large for ${product.name}`
+        );
       }
 
-      subtotalCents += itemSubtotalCents;
+      subtotal += itemSubtotal;
 
-      if (!Number.isSafeInteger(subtotalCents)) {
+      if (!Number.isSafeInteger(subtotal)) {
         throw new Error("Sale subtotal is too large");
       }
 
@@ -165,32 +225,44 @@ router.post("/checkout", async (req, res) => {
         product_id: product.id,
         product_name: product.name,
         sku: product.sku || null,
+
         quantity: requestedQuantity,
-        unit_price: unitPriceCents / 100,
-        subtotal: itemSubtotalCents / 100,
+
+        unit_price: finalUnitPrice,
+        subtotal: itemSubtotal,
+
         previous_quantity: availableStock,
         new_quantity: availableStock - requestedQuantity,
-        warehouse_location: product.warehouse_location || null,
+
+        warehouse_location:
+          product.warehouse_location || null,
       });
     }
 
-    if (discountCents > subtotalCents) {
-      throw new Error("Discount cannot exceed the subtotal");
+    // ------------------------------------
+    // CALCULATE PAYMENT
+    // ------------------------------------
+
+    if (discountAmount > subtotal) {
+      throw new Error(
+        `Discount ${formatRupiah(discountAmount)} cannot exceed subtotal ${formatRupiah(subtotal)}`
+      );
     }
 
-    const totalCents = subtotalCents - discountCents;
+    const total = subtotal - discountAmount;
 
-    if (paidCents < totalCents) {
-      throw new Error("Insufficient payment amount");
+    if (paidAmount < total) {
+      throw new Error(
+        `Insufficient payment amount. Total required: ${formatRupiah(total)}. Amount received: ${formatRupiah(paidAmount)}. Short by: ${formatRupiah(total - paidAmount)}.`
+      );
     }
 
-    const subtotal = subtotalCents / 100;
-    const discountAmount = discountCents / 100;
-    const total = totalCents / 100;
-    const paid = paidCents / 100;
-    const changeAmount = (paidCents - totalCents) / 100;
+    const changeAmount = paidAmount - total;
 
-    // Insert the main sale record.
+    // ------------------------------------
+    // INSERT SALE
+    // ------------------------------------
+
     await client.query(
       `INSERT INTO sales (
         id,
@@ -221,14 +293,17 @@ router.post("/checkout", async (req, res) => {
         discountAmount,
         total,
         payment_method,
-        paid,
+        paidAmount,
         changeAmount,
         notes,
         created_by_id,
       ]
     );
 
-    // Insert each product sold.
+    // ------------------------------------
+    // INSERT SALE ITEMS
+    // ------------------------------------
+
     for (const item of saleItems) {
       await client.query(
         `INSERT INTO sale_items (
@@ -256,17 +331,23 @@ router.post("/checkout", async (req, res) => {
       );
     }
 
-    // Deduct product stock and update product status.
+    // ------------------------------------
+    // UPDATE PRODUCT STOCK
+    // ------------------------------------
+
     for (const item of saleItems) {
       const updateResult = await client.query(
         `UPDATE products
-         SET quantity = $1,
-             status = $2,
-             updated_date = NOW()
+         SET
+           quantity = $1,
+           status = $2,
+           updated_date = NOW()
          WHERE id = $3`,
         [
           item.new_quantity,
-          item.new_quantity <= 0 ? "out_of_stock" : "active",
+          item.new_quantity <= 0
+            ? "out_of_stock"
+            : "active",
           item.product_id,
         ]
       );
@@ -278,8 +359,10 @@ router.post("/checkout", async (req, res) => {
       }
     }
 
-    // Record outbound stock movements.
-    // The quantity is negative because stock is leaving the warehouse.
+    // ------------------------------------
+    // INSERT OUTBOUND STOCK MOVEMENTS
+    // ------------------------------------
+
     for (const item of saleItems) {
       await client.query(
         `INSERT INTO stock_movements (
@@ -317,33 +400,46 @@ router.post("/checkout", async (req, res) => {
       );
     }
 
+    // ------------------------------------
+    // COMMIT TRANSACTION
+    // ------------------------------------
+
     await client.query("COMMIT");
-    transactionStarted = false;
 
     return res.status(201).json({
       success: true,
       message: "POS sale completed successfully",
+
       sale: {
         id: saleId,
         receipt_number: receiptNumber,
+
         customer_id,
         customer_name,
+
         items: saleItems,
+
         subtotal,
         discount: discountAmount,
         total,
+
         payment_method,
-        amount_paid: paid,
+        amount_paid: paidAmount,
         change_amount: changeAmount,
+
         status: "completed",
       },
     });
+
   } catch (error) {
-    if (transactionStarted) {
+    if (client) {
       try {
         await client.query("ROLLBACK");
       } catch (rollbackError) {
-        console.error("POS rollback error:", rollbackError);
+        console.error(
+          "POS rollback error:",
+          rollbackError
+        );
       }
     }
 
@@ -351,11 +447,15 @@ router.post("/checkout", async (req, res) => {
 
     return res.status(error.status || 400).json({
       success: false,
-      message: error.message || "Could not complete POS sale",
+      message:
+        error.message || "Could not complete POS sale",
     });
+
   } finally {
-    client.release();
+    if (client) {
+      client.release();
+    }
   }
 });
 
-export default router; 
+export default router;

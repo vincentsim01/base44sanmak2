@@ -16,6 +16,10 @@ const API_URL =
   import.meta.env.VITE_API_URL ||
   "https://base44sanmak2.onrender.com";
 
+// ------------------------------------
+// FORMAT RUPIAH
+// ------------------------------------
+
 const formatRupiah = (value) =>
   new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -36,70 +40,36 @@ function getProductList(response) {
 }
 
 // ------------------------------------
-// CONVERT PRODUCTS INTO SELLABLE ITEMS
+// CONVERT REGULAR PRODUCTS
 // ------------------------------------
 
-function getSellableVariants(products) {
-  return products.flatMap((product) => {
-    const variants = Array.isArray(product.variants)
-      ? product.variants
-      : [];
+function getSellableProducts(products) {
+  return products.map((product) => ({
+    cart_key: `product-${product.id}`,
 
-    // New variant-based products
-    if (variants.length > 0) {
-      return variants.map((variant) => ({
-        cart_key: variant.id
-          ? `variant-${variant.id}`
-          : `legacy-${product.id}`,
+    product_id: product.id,
 
-        product_id: product.id,
-        variant_id: variant.id || null,
+    name: product.name || "Unnamed Product",
+    color: product.color || "Default",
 
-        name: product.name,
-        color: variant.color || "Default",
+    sku: product.sku || "",
 
-        sku: variant.sku || product.sku || "",
-        unit_price:
-          Number(variant.unit_price ?? product.unit_price) || 0,
+    unit_price: Number(product.unit_price) || 0,
 
-        quantity: Number(variant.quantity) || 0,
+    quantity: Number(product.quantity) || 0,
 
-        image_url:
-          variant.image_url || product.image_url || "",
+    image_url: product.image_url || "",
 
-        category: product.category || "",
-        brand: product.brand || "",
+    category: product.category || "",
+    brand: product.brand || "",
 
-        status: variant.status || product.status || "active",
-      }));
-    }
-
-    // Backward compatibility for old products
-    return [
-      {
-        cart_key: `legacy-${product.id}`,
-
-        product_id: product.id,
-        variant_id: null,
-
-        name: product.name,
-        color: "Default",
-
-        sku: product.sku || "",
-        unit_price: Number(product.unit_price) || 0,
-
-        quantity: Number(product.quantity) || 0,
-
-        image_url: product.image_url || "",
-
-        category: product.category || "",
-        brand: product.brand || "",
-
-        status: product.status || "active",
-      },
-    ];
-  });
+    status: product.status || "active",
+  }));
 }
+
+// ------------------------------------
+// POS COMPONENT
+// ------------------------------------
 
 export default function POS() {
   // ------------------------------------
@@ -163,11 +133,11 @@ export default function POS() {
   }, []);
 
   // ------------------------------------
-  // FLATTEN PRODUCT VARIANTS
+  // SELLABLE PRODUCTS
   // ------------------------------------
 
   const sellableItems = useMemo(
-    () => getSellableVariants(products),
+    () => getSellableProducts(products),
     [products]
   );
 
@@ -248,7 +218,7 @@ export default function POS() {
 
     if (item.quantity <= 0) {
       setError(
-        `${item.name} (${item.color}) is out of stock.`
+        `${item.name} is out of stock.`
       );
       return;
     }
@@ -262,7 +232,7 @@ export default function POS() {
       if (existing) {
         if (existing.quantity >= item.quantity) {
           setError(
-            `Not enough stock for ${item.name} (${item.color}).`
+            `Not enough stock for ${item.name}.`
           );
           return currentCart;
         }
@@ -283,7 +253,6 @@ export default function POS() {
           cart_key: item.cart_key,
 
           product_id: item.product_id,
-          variant_id: item.variant_id,
 
           name: item.name,
           color: item.color,
@@ -320,7 +289,7 @@ export default function POS() {
 
           if (nextQuantity > item.available_stock) {
             setError(
-              `Not enough stock for ${item.name} (${item.color}).`
+              `Not enough stock for ${item.name}.`
             );
             return item;
           }
@@ -380,6 +349,24 @@ export default function POS() {
     setCheckingOut(true);
 
     try {
+      const checkoutData = {
+        customer_name:
+          customerName.trim() || "Walk-in Customer",
+
+        payment_method: paymentMethod,
+        amount_paid: paid,
+        discount: discountValue,
+
+        items: cart.map((item) => ({
+          product_id: item.product_id,
+          quantity: item.quantity,
+        })),
+
+        notes: "POS transaction",
+      };
+
+      console.log("POS checkout data:", checkoutData);
+
       const response = await fetch(
         `${API_URL}/api/pos/checkout`,
         {
@@ -389,23 +376,7 @@ export default function POS() {
             "Content-Type": "application/json",
           },
 
-          body: JSON.stringify({
-            customer_name:
-              customerName.trim() || "Walk-in Customer",
-
-            payment_method: paymentMethod,
-            amount_paid: paid,
-            discount: discountValue,
-
-            // Each cart item represents one variant.
-            items: cart.map((item) => ({
-              product_id: item.product_id,
-              variant_id: item.variant_id,
-              quantity: item.quantity,
-            })),
-
-            notes: "POS transaction",
-          }),
+          body: JSON.stringify(checkoutData),
         }
       );
 
@@ -459,7 +430,7 @@ export default function POS() {
             </h1>
 
             <p className="mt-1 text-sm text-slate-500">
-              Select product colors and process customer payments.
+              Select products and process customer payments.
             </p>
           </div>
 
@@ -495,9 +466,7 @@ export default function POS() {
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_420px]">
 
-          {/* -------------------------------- */}
           {/* PRODUCT SECTION */}
-          {/* -------------------------------- */}
 
           <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
 
@@ -512,7 +481,7 @@ export default function POS() {
               </h2>
 
               <span className="ml-auto text-sm text-slate-500">
-                {filteredItems.length} variants
+                {filteredItems.length} products
               </span>
             </div>
 
@@ -577,7 +546,7 @@ export default function POS() {
                         {item.image_url ? (
                           <img
                             src={item.image_url}
-                            alt={`${item.name} ${item.color}`}
+                            alt={item.name}
                             className="h-full w-full object-contain"
                           />
                         ) : (
@@ -596,9 +565,11 @@ export default function POS() {
                           {item.name}
                         </p>
 
-                        <span className="mt-1 inline-block rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700">
-                          {item.color}
-                        </span>
+                        {item.color !== "Default" && (
+                          <span className="mt-1 inline-block rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700">
+                            {item.color}
+                          </span>
+                        )}
 
                         <p className="mt-2 text-xs text-slate-400">
                           SKU: {item.sku || "-"}
@@ -629,9 +600,7 @@ export default function POS() {
             )}
           </section>
 
-          {/* -------------------------------- */}
           {/* CART SECTION */}
-          {/* -------------------------------- */}
 
           <aside className="h-fit rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
 
@@ -684,7 +653,7 @@ export default function POS() {
                   </p>
 
                   <p className="mt-1 text-xs text-slate-400">
-                    Select a product color to get started.
+                    Select a product to get started.
                   </p>
                 </div>
               ) : (
@@ -701,9 +670,11 @@ export default function POS() {
                           {item.name}
                         </p>
 
-                        <p className="mt-1 text-xs text-blue-600">
-                          Color: {item.color}
-                        </p>
+                        {item.color !== "Default" && (
+                          <p className="mt-1 text-xs text-blue-600">
+                            Color: {item.color}
+                          </p>
+                        )}
 
                         <p className="mt-1 text-xs text-slate-500">
                           SKU: {item.sku}
@@ -719,7 +690,7 @@ export default function POS() {
                           removeFromCart(item.cart_key)
                         }
                         className="h-fit rounded p-1 text-red-500 hover:bg-red-50"
-                        aria-label={`Remove ${item.name} ${item.color}`}
+                        aria-label={`Remove ${item.name}`}
                       >
                         <Trash2 size={16} />
                       </button>
@@ -770,11 +741,11 @@ export default function POS() {
               )}
             </div>
 
-            {/* -------------------------------- */}
             {/* PAYMENT DETAILS */}
-            {/* -------------------------------- */}
 
             <div className="space-y-3 border-t border-slate-200 pt-4">
+
+              {/* SUBTOTAL */}
 
               <div className="flex justify-between text-sm">
                 <span className="text-slate-500">
@@ -796,10 +767,12 @@ export default function POS() {
                 <input
                   type="number"
                   min="0"
+                  step="1"
                   value={discount}
                   onChange={(event) =>
                     setDiscount(event.target.value)
                   }
+                  placeholder="Enter discount"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
                 />
               </div>
@@ -847,17 +820,18 @@ export default function POS() {
                 <input
                   type="number"
                   min="0"
+                  step="1"
                   value={amountPaid}
                   onChange={(event) =>
                     setAmountPaid(event.target.value)
                   }
-                  placeholder={
-                    paymentMethod === "cash"
-                      ? "Enter cash received"
-                      : "Enter amount paid"
-                  }
+                  placeholder="Enter amount, e.g. 100000"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
                 />
+
+                <p className="mt-1 text-xs text-slate-400">
+                  Enter numbers without thousand separators. Example: 100000 = Rp100.000.
+                </p>
               </div>
 
               {/* CHANGE */}
