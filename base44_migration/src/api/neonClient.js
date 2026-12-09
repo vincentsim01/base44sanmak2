@@ -39,13 +39,19 @@ async function apiRequest(endpoint, options = {}) {
     data = text;
   }
 
-  if (!response.ok) {
-    throw new Error(
-      data?.message ||
-      data?.error ||
-      `API request failed: ${response.status}`
-    );
-  }
+if (!response.ok) {
+  console.error("API ERROR:", {
+    endpoint,
+    status: response.status,
+    response: data,
+  });
+
+  throw new Error(
+    `${data?.message || "API request failed"}: ${
+      data?.error || response.status
+    }`
+  );
+}
 
   return data;
 }
