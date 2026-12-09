@@ -1,3 +1,4 @@
+
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
@@ -29,7 +30,6 @@ const pool = new Pool({
   },
 });
 
-// Share database pool with POS routes
 app.locals.pool = pool;
 
 // --------------------------------------
@@ -61,7 +61,6 @@ app.use(express.json({ limit: "10mb" }));
 
 // --------------------------------------
 // POS ROUTES
-// IMPORTANT: Keep before generic /api/:table routes.
 // --------------------------------------
 
 app.use("/api/pos", posRoutes);
@@ -137,6 +136,7 @@ const TABLES = {
     "created_by_id",
   ],
 
+  // PARENT PRODUCTS
   products: [
     "id",
     "name",
@@ -156,9 +156,26 @@ const TABLES = {
     "created_by_id",
   ],
 
+  // PRODUCT VARIANTS
+  product_variants: [
+    "id",
+    "product_id",
+    "sku",
+    "color",
+    "quantity",
+    "unit_price",
+    "warehouse_location",
+    "supplier",
+    "image_url",
+    "status",
+    "created_date",
+    "updated_date",
+  ],
+
   stock_movements: [
     "id",
     "product_id",
+    "variant_id",
     "product_name",
     "type",
     "quantity",
@@ -246,10 +263,350 @@ function filterFields(table, body, exclude = []) {
 }
 
 // --------------------------------------
+// PRODUCTS WITH THEIR VARIANTS
+// These routes must be before generic routes.
+// --------------------------------------
+
+// GET ALL PRODUCTS WITH VARIANTS
+
+app.get("/api/products", async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        p.*,
+        COALESCE(
+          json_agg(
+            json_build_object(
+              'id', pv.id,
+              'product_id', pv.product_id,
+              'sku', pv.sku,
+              'color', pv.color,
+              'quantity', pv.quantity,
+              'unit_price', pv.unit_price,
+              'warehouse_location', pv.warehouse_location,
+              'supplier', pv.supplier,
+              'image_url', pv.image_url,
+              'status', pv.status,
+              'created_date', pv.created_date,
+              'updated_date', pv.updated_date
+            )
+            ORDER BY pv.color
+          ) FILTER (WHERE pv.id IS NOT NULL),
+          '[]'::json
+        ) AS variants
+      FROM products p
+      LEFT JOIN product_variants pv
+        ON pv.product_id = p.id
+      GROUP BY p.id
+      ORDER BY p.created_date DESC NULLS LAST
+    `);
+
+    res.json(result.rows);
+  } catch (error) {
+    console.error("GET /api/products:", error);
+
+    res.status(500).json({
+      message: "Could not fetch products with variants",
+      error: error.message,
+    });
+  }
+});
+
+// GET ONE PRODUCT WITH VARIANTS
+
+app.get("/api/products/:id", async (req, res) => {
+  if (req.params.id === "count") {
+    try {
+      const countResult = await pool.query(
+        "SELECT COUNT(*)::int AS count FROM products"
+      );
+
+      return res.json(countResult.rows[0]);
+    } catch (error) {
+      return res.status(500).json({
+        message: "Could not count products",
+        error: error.message,
+      });
+    }
+  }
+
+  try {
+    const result = await pool.query(
+      `
+        SELECT
+          p.*,
+          COALESCE(
+            json_agg(
+              json_build_object(
+                'id', pv.id,
+                'product_id', pv.product_id,
+                'sku', pv.sku,
+                'color', pv.color,
+                'quantity', pv.quantity,
+                'unit_price', pv.unit_price,
+                'warehouse_location', pv.warehouse_location,
+                'supplier', pv.supplier,
+                'image_url', pv.image_url,
+                'status', pv.status,
+                'created_date', pv.created_date,
+                'updated_date', pv.updated_date
+              )
+              ORDER BY pv.color
+            ) FILTER (WHERE pv.id IS NOT NULL),
+            '[]'::json
+          ) AS variants
+        FROM products p
+        LEFT JOIN product_variants pv
+          ON pv.product_id = p.id
+        WHERE p.id = $1
+        GROUP BY p.id
+      `,
+      [req.params.id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        message: "Product not found",
+      });
+    }
+
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error("GET /api/products/:id:", error);
+
+    res.status(500).json({
+      message: "Could not fetch product",
+      error: error.message,
+    });
+  }
+});
+
+// --------------------------------------
+// CREATE PARENT PRODUCT + VARIANTS
+// --------------------------------------
+
+app.post("/api/products", async (req, res) => {
+  const client = await pool.connect();
+
+  try {
+    const {
+      variants = [],
+      ...productBody
+    } = req.body || {};
+
+    const data = filterFields("products", productBody, [
+      "created_date",
+      "updated_date",
+      "created_by_id",
+    ]);
+
+    if (!data.name || !String(data.name).trim()) {
+      return res.status(400).json({
+        message: "Name is required",
+      });
+    }
+
+    if (!Array.isArray(variants)) {
+      return res.status(400).json({
+        message: "Variants must be an array",
+      });
+    }
+
+    data.name = String(data.name).trim();
+
+    const productId = randomUUID();
+
+    await client.query("BEGIN");
+
+    const productColumns = ["id", ...Object.keys(data)];
+    const productValues = [productId, ...Object.values(data)];
+
+    const productPlaceholders = productValues.map(
+      (_, i) => `$${i + 1}`
+    );
+
+    const productResult = await client.query(
+      `
+        INSERT INTO products (
+          ${productColumns.map((c) => `"${c}"`).join(", ")}
+        )
+        VALUES (${productPlaceholders.join(", ")})
+        RETURNING *
+      `,
+      productValues
+    );
+
+    const createdVariants = [];
+
+    for (const variant of variants) {
+      if (!variant || !String(variant.sku || "").trim()) {
+        throw new Error("Every variant must have a SKU");
+      }
+
+      if (!String(variant.color || "").trim()) {
+        throw new Error("Every variant must have a color");
+      }
+
+      const variantData = filterFields(
+        "product_variants",
+        variant,
+        ["created_date", "updated_date"]
+      );
+
+      variantData.product_id = productId;
+      variantData.sku = String(variantData.sku).trim();
+      variantData.color = String(variantData.color).trim();
+
+      const columns = Object.keys(variantData);
+      const values = Object.values(variantData);
+
+      const placeholders = values.map(
+        (_, i) => `$${i + 1}`
+      );
+
+      const variantResult = await client.query(
+        `
+          INSERT INTO product_variants (
+            ${columns.map((c) => `"${c}"`).join(", ")}
+          )
+          VALUES (${placeholders.join(", ")})
+          RETURNING *
+        `,
+        values
+      );
+
+      createdVariants.push(variantResult.rows[0]);
+    }
+
+    let createdProduct = productResult.rows[0];
+
+    if (createdVariants.length > 0) {
+      const totalResult = await client.query(
+        `
+          SELECT COALESCE(SUM(quantity), 0)::int AS total
+          FROM product_variants
+          WHERE product_id = $1
+        `,
+        [productId]
+      );
+
+      const totalQuantity = Number(
+        totalResult.rows[0].total || 0
+      );
+
+      const updatedProduct = await client.query(
+        `
+          UPDATE products
+          SET quantity = $1,
+              status = $2,
+              updated_date = NOW()
+          WHERE id = $3
+          RETURNING *
+        `,
+        [
+          totalQuantity,
+          totalQuantity <= 0 ? "out_of_stock" : "active",
+          productId,
+        ]
+      );
+
+      createdProduct = updatedProduct.rows[0];
+    }
+
+    await client.query("COMMIT");
+
+    res.status(201).json({
+      ...createdProduct,
+      variants: createdVariants,
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+
+    console.error("POST /api/products:", error);
+
+    res.status(400).json({
+      message: "Could not create product",
+      error: error.message,
+    });
+  } finally {
+    client.release();
+  }
+});
+
+// --------------------------------------
+// ADD VARIANT TO EXISTING PRODUCT
+// --------------------------------------
+
+app.post("/api/products/:id/variants", async (req, res) => {
+  try {
+    const productCheck = await pool.query(
+      "SELECT id FROM products WHERE id = $1",
+      [req.params.id]
+    );
+
+    if (productCheck.rows.length === 0) {
+      return res.status(404).json({
+        message: "Parent product not found",
+      });
+    }
+
+    const data = filterFields(
+      "product_variants",
+      req.body,
+      ["created_date", "updated_date"]
+    );
+
+    data.product_id = req.params.id;
+
+    if (!data.sku || !String(data.sku).trim()) {
+      return res.status(400).json({
+        message: "Variant SKU is required",
+      });
+    }
+
+    if (!data.color || !String(data.color).trim()) {
+      return res.status(400).json({
+        message: "Variant color is required",
+      });
+    }
+
+    data.sku = String(data.sku).trim();
+    data.color = String(data.color).trim();
+
+    const columns = Object.keys(data);
+    const values = Object.values(data);
+
+    const placeholders = values.map(
+      (_, i) => `$${i + 1}`
+    );
+
+    const result = await pool.query(
+      `
+        INSERT INTO product_variants (
+          ${columns.map((c) => `"${c}"`).join(", ")}
+        )
+        VALUES (${placeholders.join(", ")})
+        RETURNING *
+      `,
+      values
+    );
+
+    res.status(201).json(result.rows[0]);
+  } catch (error) {
+    console.error(
+      "POST /api/products/:id/variants:",
+      error
+    );
+
+    res.status(400).json({
+      message: "Could not create product variant",
+      error: error.message,
+    });
+  }
+});
+
+// --------------------------------------
 // GET ALL RECORDS
-// Example: GET /api/products
-// Example: GET /api/suppliers?limit=20
-// Example: GET /api/products?sort=-created_date
 // --------------------------------------
 
 app.get("/api/:table", async (req, res) => {
@@ -265,6 +622,7 @@ app.get("/api/:table", async (req, res) => {
     const allowedColumns = getAllowedColumns(table);
 
     let sql = `SELECT * FROM "${table}"`;
+
     const values = [];
     const conditions = [];
 
@@ -297,7 +655,9 @@ app.get("/api/:table", async (req, res) => {
     }
 
     const sortValue = req.query.sort || "-created_date";
+
     const descending = sortValue.startsWith("-");
+
     const sortColumn = descending
       ? sortValue.slice(1)
       : sortValue;
@@ -310,9 +670,15 @@ app.get("/api/:table", async (req, res) => {
       sql += ` ORDER BY "created_date" DESC`;
     }
 
-    const requestedLimit = Number.parseInt(req.query.limit, 10);
+    const requestedLimit = Number.parseInt(
+      req.query.limit,
+      10
+    );
 
-    if (Number.isFinite(requestedLimit) && requestedLimit > 0) {
+    if (
+      Number.isFinite(requestedLimit) &&
+      requestedLimit > 0
+    ) {
       values.push(Math.min(requestedLimit, 500));
       sql += ` LIMIT $${values.length}`;
     }
@@ -360,12 +726,21 @@ app.get("/api/:table/count", async (req, res) => {
 });
 
 // --------------------------------------
-// GET ONE RECORD
+// GET STOCK MOVEMENT EDIT CAPABILITIES
 // --------------------------------------
 
-app.get("/api/stock_movements/edit-capabilities", (req, res) => {
-  res.json({ atomicStockMovementEdit: true });
-});
+app.get(
+  "/api/stock_movements/edit-capabilities",
+  (req, res) => {
+    res.json({
+      atomicStockMovementEdit: true,
+    });
+  }
+);
+
+// --------------------------------------
+// GET ONE RECORD
+// --------------------------------------
 
 app.get("/api/:table/:id", async (req, res) => {
   const { table, id } = req.params;
@@ -423,6 +798,7 @@ app.post("/api/:table", async (req, res) => {
       const {
         id,
         product_id,
+        variant_id,
         product_name,
         type,
         quantity,
@@ -463,84 +839,211 @@ app.post("/api/:table", async (req, res) => {
 
       await client.query("BEGIN");
 
-      const productResult = await client.query(
-        `SELECT id, name, quantity
-         FROM products
-         WHERE id = $1
-         FOR UPDATE`,
-        [product_id]
-      );
-
-      if (productResult.rows.length === 0) {
-        await client.query("ROLLBACK");
-
-        return res.status(404).json({
-          message: "Product not found",
-        });
-      }
-
-      const product = productResult.rows[0];
-      const previousQuantity = Number(product.quantity || 0);
-
       const signedQuantity =
         type === "inbound" ? amount : -amount;
 
-      const newQuantity = previousQuantity + signedQuantity;
+      let product;
+      let variant = null;
+      let previousQuantity;
+      let newQuantity;
 
-      if (newQuantity < 0) {
-        await client.query("ROLLBACK");
+      if (variant_id) {
+        // Update only the selected variant.
 
-        return res.status(400).json({
-          message: `Insufficient stock. Available: ${previousQuantity}`,
-        });
+        const variantResult = await client.query(
+          `
+            SELECT
+              pv.id AS variant_id,
+              pv.product_id,
+              pv.sku,
+              pv.color,
+              pv.quantity AS variant_quantity,
+              p.id,
+              p.name,
+              p.quantity AS parent_quantity
+            FROM product_variants pv
+            JOIN products p ON p.id = pv.product_id
+            WHERE pv.id = $1
+              AND pv.product_id = $2
+            FOR UPDATE OF pv
+          `,
+          [variant_id, product_id]
+        );
+
+        if (variantResult.rows.length === 0) {
+          await client.query("ROLLBACK");
+
+          return res.status(404).json({
+            message: "Product variant not found for this product",
+          });
+        }
+
+        const row = variantResult.rows[0];
+
+        product = {
+          id: row.id,
+          name: row.name,
+          quantity: row.parent_quantity,
+        };
+
+        variant = {
+          id: row.variant_id,
+          sku: row.sku,
+          color: row.color,
+        };
+
+        previousQuantity = Number(
+          row.variant_quantity || 0
+        );
+
+        newQuantity = previousQuantity + signedQuantity;
+
+        if (newQuantity < 0) {
+          await client.query("ROLLBACK");
+
+          return res.status(400).json({
+            message: `Insufficient variant stock. Available: ${previousQuantity}`,
+          });
+        }
+
+        await client.query(
+          `
+            UPDATE product_variants
+            SET quantity = $1,
+                status = $2,
+                updated_date = NOW()
+            WHERE id = $3
+          `,
+          [
+            newQuantity,
+            newQuantity <= 0 ? "out_of_stock" : "active",
+            variant_id,
+          ]
+        );
+
+        // Recalculate parent product stock.
+
+        const aggregateResult = await client.query(
+          `
+            SELECT COALESCE(SUM(quantity), 0)::int AS total
+            FROM product_variants
+            WHERE product_id = $1
+          `,
+          [product_id]
+        );
+
+        const parentQuantity = Number(
+          aggregateResult.rows[0].total || 0
+        );
+
+        await client.query(
+          `
+            UPDATE products
+            SET quantity = $1,
+                status = $2,
+                updated_date = NOW()
+            WHERE id = $3
+          `,
+          [
+            parentQuantity,
+            parentQuantity <= 0 ? "out_of_stock" : "active",
+            product_id,
+          ]
+        );
+
+        product.quantity = parentQuantity;
+      } else {
+        // Backward-compatible movement for products without variants.
+
+        const productResult = await client.query(
+          `
+            SELECT id, name, quantity
+            FROM products
+            WHERE id = $1
+            FOR UPDATE
+          `,
+          [product_id]
+        );
+
+        if (productResult.rows.length === 0) {
+          await client.query("ROLLBACK");
+
+          return res.status(404).json({
+            message: "Product not found",
+          });
+        }
+
+        product = productResult.rows[0];
+
+        previousQuantity = Number(product.quantity || 0);
+
+        newQuantity = previousQuantity + signedQuantity;
+
+        if (newQuantity < 0) {
+          await client.query("ROLLBACK");
+
+          return res.status(400).json({
+            message: `Insufficient stock. Available: ${previousQuantity}`,
+          });
+        }
+
+        await client.query(
+          `
+            UPDATE products
+            SET quantity = $1,
+                status = $2,
+                updated_date = NOW()
+            WHERE id = $3
+          `,
+          [
+            newQuantity,
+            newQuantity <= 0 ? "out_of_stock" : "active",
+            product_id,
+          ]
+        );
+
+        product.quantity = newQuantity;
       }
 
-      await client.query(
-        `UPDATE products
-         SET quantity = $1,
-             status = $2,
-             updated_date = NOW()
-         WHERE id = $3`,
-        [
-          newQuantity,
-          newQuantity <= 0 ? "out_of_stock" : "active",
-          product_id,
-        ]
-      );
+      // Save stock movement.
 
       const movementResult = await client.query(
-        `INSERT INTO stock_movements (
-          id,
-          product_id,
-          product_name,
-          type,
-          quantity,
-          reference,
-          supplier_id,
-          supplier_name,
-          customer_id,
-          customer_name,
-          unit_price,
-          purpose,
-          destination,
-          sale_price,
-          purchase_price,
-          profit,
-          notes,
-          created_date,
-          updated_date,
-          created_by_id
-        )
-        VALUES (
-          $1, $2, $3, $4, $5,
-          $6, $7, $8, $9, $10,
-          $11, $12, $13, $14, $15,
-          $16, $17, NOW(), NOW(), $18
-        )
-        RETURNING *`,
+        `
+          INSERT INTO stock_movements (
+            id,
+            product_id,
+            variant_id,
+            product_name,
+            type,
+            quantity,
+            reference,
+            supplier_id,
+            supplier_name,
+            customer_id,
+            customer_name,
+            unit_price,
+            purpose,
+            destination,
+            sale_price,
+            purchase_price,
+            profit,
+            notes,
+            created_date,
+            updated_date,
+            created_by_id
+          )
+          VALUES (
+            $1, $2, $3, $4, $5, $6,
+            $7, $8, $9, $10, $11,
+            $12, $13, $14, $15, $16,
+            $17, $18, NOW(), NOW(), $19
+          )
+          RETURNING *
+        `,
         [
           id || randomUUID(),
           product_id,
+          variant_id || null,
           product_name || product.name,
           type,
           signedQuantity,
@@ -567,8 +1070,13 @@ app.post("/api/:table", async (req, res) => {
         movement: movementResult.rows[0],
         product: {
           ...product,
-          quantity: newQuantity,
         },
+        variant: variant
+          ? {
+              ...variant,
+              quantity: newQuantity,
+            }
+          : null,
       });
     } catch (error) {
       await client.query("ROLLBACK");
@@ -642,6 +1150,348 @@ app.post("/api/:table", async (req, res) => {
 });
 
 // --------------------------------------
+// UPDATE PRODUCT VARIANT
+// --------------------------------------
+
+app.patch("/api/product-variants/:id", async (req, res) => {
+  const data = filterFields(
+    "product_variants",
+    req.body,
+    [
+      "id",
+      "product_id",
+      "created_date",
+      "updated_date",
+    ]
+  );
+
+  if (Object.keys(data).length === 0) {
+    return res.status(400).json({
+      message: "No valid variant fields provided",
+    });
+  }
+
+  try {
+    const columns = Object.keys(data);
+    const values = Object.values(data);
+
+    const setSQL = columns
+      .map((column, i) => `"${column}" = $${i + 1}`)
+      .join(", ");
+
+    values.push(req.params.id);
+
+    const result = await pool.query(
+      `
+        UPDATE product_variants
+        SET ${setSQL},
+            updated_date = NOW()
+        WHERE id = $${values.length}
+        RETURNING *
+      `,
+      values
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        message: "Variant not found",
+      });
+    }
+
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error(
+      "PATCH /api/product-variants/:id:",
+      error
+    );
+
+    res.status(500).json({
+      message: "Could not update variant",
+      error: error.message,
+    });
+  }
+});
+
+// --------------------------------------
+// UPDATE PARENT PRODUCT + MULTIPLE VARIANTS
+// --------------------------------------
+
+app.put("/api/products/:id", async (req, res) => {
+  const client = await pool.connect();
+
+  try {
+    const {
+      variants,
+      ...productBody
+    } = req.body || {};
+
+    // Validate variants if they were submitted.
+    if (
+      variants !== undefined &&
+      !Array.isArray(variants)
+    ) {
+      return res.status(400).json({
+        message: "Variants must be an array",
+      });
+    }
+
+    const data = filterFields(
+      "products",
+      productBody,
+      [
+        "created_date",
+        "updated_date",
+        "created_by_id",
+      ]
+    );
+
+    if (
+      data.name !== undefined &&
+      !String(data.name).trim()
+    ) {
+      return res.status(400).json({
+        message: "Product name cannot be empty",
+      });
+    }
+
+    if (
+      Object.keys(data).length === 0 &&
+      variants === undefined
+    ) {
+      return res.status(400).json({
+        message: "No valid product fields provided",
+      });
+    }
+
+    if (data.name !== undefined) {
+      data.name = String(data.name).trim();
+    }
+
+    await client.query("BEGIN");
+
+    // 1. Check and lock parent product.
+    const parentCheck = await client.query(
+      `
+        SELECT id
+        FROM products
+        WHERE id = $1
+        FOR UPDATE
+      `,
+      [req.params.id]
+    );
+
+    if (parentCheck.rows.length === 0) {
+      const error = new Error("Product not found");
+      error.status = 404;
+      throw error;
+    }
+
+    // 2. Update parent product information.
+    if (Object.keys(data).length > 0) {
+      const columns = Object.keys(data);
+
+      const setSQL = columns
+        .map(
+          (column, index) =>
+            `"${column}" = $${index + 1}`
+        )
+        .join(", ");
+
+      const values = Object.values(data);
+      values.push(req.params.id);
+
+      await client.query(
+        `
+          UPDATE products
+          SET ${setSQL},
+              updated_date = NOW()
+          WHERE id = $${values.length}
+        `,
+        values
+      );
+    }
+
+    // 3. Update existing variants and insert new variants.
+    if (Array.isArray(variants)) {
+      for (const variant of variants) {
+        if (
+          !variant ||
+          !String(variant.sku || "").trim() ||
+          !String(variant.color || "").trim()
+        ) {
+          throw new Error(
+            "Every variant must have a color and SKU"
+          );
+        }
+
+        const variantData = filterFields(
+          "product_variants",
+          variant,
+          [
+            "id",
+            "product_id",
+            "created_date",
+            "updated_date",
+          ]
+        );
+
+        variantData.sku = String(
+          variantData.sku
+        ).trim();
+
+        variantData.color = String(
+          variantData.color
+        ).trim();
+
+        if (variant.id) {
+          // Existing variant: update only this variant.
+          const columns = Object.keys(variantData);
+
+          const setSQL = columns
+            .map(
+              (column, index) =>
+                `"${column}" = $${index + 1}`
+            )
+            .join(", ");
+
+          const values = Object.values(variantData);
+
+          values.push(variant.id);
+          values.push(req.params.id);
+
+          const result = await client.query(
+            `
+              UPDATE product_variants
+              SET ${setSQL},
+                  updated_date = NOW()
+              WHERE id = $${values.length - 1}
+                AND product_id = $${values.length}
+              RETURNING *
+            `,
+            values
+          );
+
+          if (result.rows.length === 0) {
+            throw new Error(
+              `Variant ${variant.id} was not found in this product`
+            );
+          }
+        } else {
+          // New variant: insert another child record.
+          const insertData = {
+            product_id: req.params.id,
+            ...variantData,
+          };
+
+          const columns = Object.keys(insertData);
+          const values = Object.values(insertData);
+
+          const placeholders = values.map(
+            (_, index) => `$${index + 1}`
+          );
+
+          await client.query(
+            `
+              INSERT INTO product_variants (
+                ${columns.map((c) => `"${c}"`).join(", ")}
+              )
+              VALUES (${placeholders.join(", ")})
+            `,
+            values
+          );
+        }
+      }
+
+      // 4. Recalculate total stock from all variants.
+      const totalResult = await client.query(
+        `
+          SELECT
+            COALESCE(SUM(quantity), 0)::int AS total
+          FROM product_variants
+          WHERE product_id = $1
+        `,
+        [req.params.id]
+      );
+
+      const totalQuantity = Number(
+        totalResult.rows[0].total || 0
+      );
+
+      await client.query(
+        `
+          UPDATE products
+          SET quantity = $1,
+              status = $2,
+              updated_date = NOW()
+          WHERE id = $3
+        `,
+        [
+          totalQuantity,
+          totalQuantity <= 0
+            ? "out_of_stock"
+            : "active",
+          req.params.id,
+        ]
+      );
+    }
+
+    // 5. Return the updated parent and every variant.
+    const updatedResult = await client.query(
+      `
+        SELECT
+          p.*,
+          COALESCE(
+            json_agg(
+              json_build_object(
+                'id', pv.id,
+                'product_id', pv.product_id,
+                'sku', pv.sku,
+                'color', pv.color,
+                'quantity', pv.quantity,
+                'unit_price', pv.unit_price,
+                'warehouse_location', pv.warehouse_location,
+                'supplier', pv.supplier,
+                'image_url', pv.image_url,
+                'status', pv.status,
+                'created_date', pv.created_date,
+                'updated_date', pv.updated_date
+              )
+              ORDER BY pv.color
+            ) FILTER (WHERE pv.id IS NOT NULL),
+            '[]'::json
+          ) AS variants
+        FROM products p
+        LEFT JOIN product_variants pv
+          ON pv.product_id = p.id
+        WHERE p.id = $1
+        GROUP BY p.id
+      `,
+      [req.params.id]
+    );
+
+    await client.query("COMMIT");
+
+    return res.json(updatedResult.rows[0]);
+
+  } catch (error) {
+    await client.query("ROLLBACK");
+
+    console.error(
+      "PUT /api/products/:id:",
+      error
+    );
+
+    return res.status(error.status || 500).json({
+      message: "Could not update product and variants",
+      error: error.message,
+    });
+
+  } finally {
+    client.release();
+  }
+});
+
+// --------------------------------------
 // UPDATE RECORD
 // --------------------------------------
 
@@ -699,7 +1549,10 @@ app.patch("/api/:table/:id", async (req, res) => {
     const values = Object.values(data);
 
     const setSQL = columns
-      .map((column, index) => `"${column}" = $${index + 1}`)
+      .map(
+        (column, index) =>
+          `"${column}" = $${index + 1}`
+      )
       .join(", ");
 
     values.push(id);
@@ -733,38 +1586,83 @@ app.patch("/api/:table/:id", async (req, res) => {
 });
 
 // --------------------------------------
-// DELETE RECORD
+// DELETE / REVERSE STOCK MOVEMENT
 // --------------------------------------
 
-app.delete("/api/stock_movements/:id/reverse", async (req, res) => {
-  let client;
+app.delete(
+  "/api/stock_movements/:id/reverse",
+  async (req, res) => {
+    let client;
 
+    try {
+      client = await pool.connect();
+
+      const record = await deleteStockMovement(
+        client,
+        req.params.id
+      );
+
+      return res.json({
+        message: "Stock movement deleted and stock reversed",
+        record,
+      });
+    } catch (error) {
+      if (!error.status) {
+        console.error("Stock movement deletion error:", error);
+      }
+
+      return res.status(error.status || 500).json({
+        message: error.status
+          ? error.message
+          : "Could not delete stock movement",
+      });
+    } finally {
+      if (client) client.release();
+    }
+  }
+);
+
+// --------------------------------------
+// DELETE PRODUCT VARIANT
+// --------------------------------------
+
+app.delete("/api/product-variants/:id", async (req, res) => {
   try {
-    client = await pool.connect();
-
-    const record = await deleteStockMovement(
-      client,
-      req.params.id
+    const result = await pool.query(
+      `
+        DELETE FROM product_variants
+        WHERE id = $1
+        RETURNING *
+      `,
+      [req.params.id]
     );
 
-    return res.json({
-      message: "Stock movement deleted and stock reversed",
-      record,
-    });
-  } catch (error) {
-    if (!error.status) {
-      console.error("Stock movement deletion error:", error);
+    if (result.rows.length === 0) {
+      return res.status(404).json({
+        message: "Variant not found",
+      });
     }
 
-    return res.status(error.status || 500).json({
-      message: error.status
-        ? error.message
-        : "Could not delete stock movement",
+    res.json({
+      message: "Product variant deleted successfully",
+      record: result.rows[0],
     });
-  } finally {
-    if (client) client.release();
+  } catch (error) {
+    console.error(
+      "DELETE /api/product-variants/:id:",
+      error
+    );
+
+    res.status(500).json({
+      message: "Could not delete variant",
+      error: error.message,
+    });
   }
 });
+
+// --------------------------------------
+// DELETE RECORD
+// --------------------------------------
 
 app.delete("/api/:table/:id", async (req, res) => {
   const { table, id } = req.params;

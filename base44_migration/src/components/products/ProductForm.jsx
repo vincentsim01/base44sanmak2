@@ -1,195 +1,779 @@
+
 import { useState, useEffect } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+
 import ProductSupplierPricing from "./ProductSupplierPricing";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2 } from "lucide-react";
+
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+import {
+  Loader2,
+  Plus,
+  Trash2,
+  Layers,
+} from "lucide-react";
+
 import { useQuery } from "@tanstack/react-query";
 import { db } from "@/api/neonClient";
 import { useCurrency } from "@/lib/currency";
 
-export default function ProductForm({ open, onOpenChange, product, onSave }) {
-  const currency = useCurrency();
-  const { data: categories = [] } = useQuery({
-    queryKey: ["productCategories"],
-    queryFn: () => db.entities.ProductCategory.list()
-  });
+// ------------------------------------
+// DEFAULT VARIANT
+// ------------------------------------
 
-  const [formData, setFormData] = useState({
-    name: "",
-    sku: "",
-    brand: "",
-    category: "other",
-    quantity: 0,
-    min_stock_level: 10,
-    warehouse_location: "",
-    unit_price: 0,
-    supplier: "",
-    image_url: "",
-    status: "active"
-  });
+const createEmptyVariant = () => ({
+  id: undefined,
+  color: "",
+  sku: "",
+  quantity: 0,
+  unit_price: 0,
+  warehouse_location: "",
+  supplier: "",
+  image_url: "",
+  status: "active",
+});
+
+// ------------------------------------
+// EMPTY PRODUCT
+// ------------------------------------
+
+const createEmptyProduct = () => ({
+  name: "",
+  brand: "",
+  category: "other",
+  min_stock_level: 10,
+  status: "active",
+  is_favourite: false,
+
+  variants: [createEmptyVariant()],
+});
+
+export default function ProductForm({
+  open,
+  onOpenChange,
+  product,
+  onSave,
+}) {
+  const currency = useCurrency();
+
+  const [formData, setFormData] = useState(
+    createEmptyProduct()
+  );
+
   const [saving, setSaving] = useState(false);
 
+  // ------------------------------------
+  // LOAD CATEGORIES
+  // ------------------------------------
+
+  const { data: categories = [] } = useQuery({
+    queryKey: ["productCategories"],
+    queryFn: () => db.entities.ProductCategory.list(),
+  });
+
+  // ------------------------------------
+  // LOAD PRODUCT INTO FORM
+  // ------------------------------------
+
   useEffect(() => {
+    if (!open) return;
+
     if (product) {
+      let variants = Array.isArray(product.variants)
+        ? product.variants
+        : [];
+
+      // Support existing products that have not yet
+      // been migrated to the variants structure.
+      if (variants.length === 0) {
+        variants = [
+          {
+            id: undefined,
+            color: "Default",
+            sku: product.sku || "",
+            quantity: product.quantity || 0,
+            unit_price: product.unit_price || 0,
+            warehouse_location:
+              product.warehouse_location || "",
+            supplier: product.supplier || "",
+            image_url: product.image_url || "",
+            status: product.status || "active",
+          },
+        ];
+      }
+
       setFormData({
         name: product.name || "",
-        sku: product.sku || "",
         brand: product.brand || "",
         category: product.category || "other",
-        quantity: product.quantity || 0,
-        min_stock_level: product.min_stock_level || 10,
-        warehouse_location: product.warehouse_location || "",
-        unit_price: product.unit_price || 0,
-        supplier: product.supplier || "",
-        image_url: product.image_url || "",
-        status: product.status || "active"
+        min_stock_level:
+          product.min_stock_level ?? 10,
+        status: product.status || "active",
+        is_favourite: product.is_favourite || false,
+
+        variants: variants.map((variant) => ({
+          id: variant.id,
+          color: variant.color || "",
+          sku: variant.sku || "",
+          quantity: Number(variant.quantity) || 0,
+          unit_price: Number(variant.unit_price) || 0,
+          warehouse_location:
+            variant.warehouse_location || "",
+          supplier: variant.supplier || "",
+          image_url: variant.image_url || "",
+          status: variant.status || "active",
+        })),
       });
     } else {
-      setFormData({
-        name: "",
-        sku: "",
-        brand: "",
-        category: "other",
-        quantity: 0,
-        min_stock_level: 10,
-        warehouse_location: "",
-        unit_price: 0,
-        supplier: "",
-        image_url: "",
-        status: "active"
-      });
+      setFormData(createEmptyProduct());
     }
   }, [product, open]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    await onSave(formData, product?.id);
-    setSaving(false);
-    onOpenChange(false);
+  // ------------------------------------
+  // UPDATE COMMON PRODUCT INFORMATION
+  // ------------------------------------
+
+  const updateField = (field, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      [field]: value,
+    }));
   };
 
+  // ------------------------------------
+  // UPDATE VARIANT
+  // ------------------------------------
+
+  const updateVariant = (index, field, value) => {
+    setFormData((prev) => ({
+      ...prev,
+
+      variants: prev.variants.map((variant, i) =>
+        i === index
+          ? {
+              ...variant,
+              [field]: value,
+            }
+          : variant
+      ),
+    }));
+  };
+
+  // ------------------------------------
+  // ADD VARIANT
+  // ------------------------------------
+
+  const addVariant = () => {
+    setFormData((prev) => ({
+      ...prev,
+      variants: [
+        ...prev.variants,
+        createEmptyVariant(),
+      ],
+    }));
+  };
+
+  // ------------------------------------
+  // REMOVE VARIANT
+  // ------------------------------------
+
+  const removeVariant = (index) => {
+    if (formData.variants.length <= 1) {
+      alert("A product must have at least one variant.");
+      return;
+    }
+
+    setFormData((prev) => ({
+      ...prev,
+      variants: prev.variants.filter(
+        (_, i) => i !== index
+      ),
+    }));
+  };
+
+  // ------------------------------------
+  // TOTAL STOCK
+  // ------------------------------------
+
+  const totalQuantity = formData.variants.reduce(
+    (total, variant) =>
+      total + (Number(variant.quantity) || 0),
+    0
+  );
+
+  // ------------------------------------
+  // SAVE PRODUCT
+  // ------------------------------------
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    // Validate variants
+    if (formData.variants.length === 0) {
+      alert("Please add at least one product variant.");
+      return;
+    }
+
+    for (let i = 0; i < formData.variants.length; i++) {
+      const variant = formData.variants[i];
+
+      if (!variant.color.trim()) {
+        alert(`Please enter a color for variant ${i + 1}.`);
+        return;
+      }
+
+      if (!variant.sku.trim()) {
+        alert(`Please enter a SKU for variant ${i + 1}.`);
+        return;
+      }
+    }
+
+    // Check duplicate SKUs within this product
+    const skus = formData.variants.map((variant) =>
+      variant.sku.trim().toLowerCase()
+    );
+
+    if (new Set(skus).size !== skus.length) {
+      alert("Each variant must have a unique SKU.");
+      return;
+    }
+
+    // Check duplicate colors within this product
+    const colors = formData.variants.map((variant) =>
+      variant.color.trim().toLowerCase()
+    );
+
+    if (new Set(colors).size !== colors.length) {
+      alert("Each color must only appear once per product.");
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      // Parent product information
+      const payload = {
+        name: formData.name.trim(),
+        brand: formData.brand,
+        category: formData.category,
+        min_stock_level: Number(formData.min_stock_level) || 0,
+        status: formData.status,
+        is_favourite: formData.is_favourite,
+
+        // Aggregate values retained for compatibility
+        // with existing product list components.
+        sku: formData.variants[0].sku,
+        quantity: totalQuantity,
+        unit_price: Number(
+          formData.variants[0].unit_price
+        ) || 0,
+
+        warehouse_location:
+          formData.variants[0].warehouse_location,
+
+        supplier: formData.variants[0].supplier,
+        image_url: formData.variants[0].image_url,
+
+        // Individual sellable variants
+        variants: formData.variants.map((variant) => ({
+          ...(variant.id ? { id: variant.id } : {}),
+          color: variant.color.trim(),
+          sku: variant.sku.trim(),
+          quantity: Number(variant.quantity) || 0,
+          unit_price: Number(variant.unit_price) || 0,
+          warehouse_location: variant.warehouse_location,
+          supplier: variant.supplier,
+          image_url: variant.image_url,
+          status: variant.status,
+        })),
+      };
+
+      await onSave(payload, product?.id);
+
+      onOpenChange(false);
+    } catch (error) {
+      console.error("Failed to save product:", error);
+
+      alert(
+        error.message || "Failed to save product."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // ------------------------------------
+  // UI
+  // ------------------------------------
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto w-[calc(100%-1.5rem)] sm:w-auto rounded-lg">
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+    >
+      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto w-[calc(100%-1.5rem)] sm:w-auto rounded-lg">
+
         <DialogHeader>
-          <DialogTitle>{product ? "Edit Product" : "Add New Product"}</DialogTitle>
+          <DialogTitle>
+            {product ? "Edit Product" : "Add New Product"}
+          </DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4 mt-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="col-span-2">
-              <Label htmlFor="name">Product Name *</Label>
+
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-6 mt-4"
+        >
+
+          {/* -------------------------------- */}
+          {/* COMMON PRODUCT INFORMATION */}
+          {/* -------------------------------- */}
+
+          <div className="space-y-4">
+
+            <div className="flex items-center gap-2">
+              <Layers className="w-5 h-5 text-slate-600" />
+
+              <h3 className="font-semibold text-slate-900">
+                Product Information
+              </h3>
+            </div>
+
+            <div>
+              <Label htmlFor="name">
+                Product Name *
+              </Label>
+
               <Input
                 id="name"
                 value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                onChange={(e) =>
+                  updateField("name", e.target.value)
+                }
+                placeholder="e.g. Kaos Kaki Betis"
                 required
               />
             </div>
-            <div>
-              <Label htmlFor="sku">SKU *</Label>
-              <Input
-                id="sku"
-                value={formData.sku}
-                onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
-                required
-              />
-            </div>
-            <div>
-              <Label htmlFor="brand">Brand</Label>
-              <Input
-                id="brand"
-                value={formData.brand}
-                onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
-                placeholder="e.g., Sony, Nike"
-              />
-            </div>
-            <div>
-              <Label htmlFor="category">Category</Label>
-              <Select value={formData.category} onValueChange={(v) => setFormData({ ...formData, category: v })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {categories.map(c => (
-                    <SelectItem key={c.value} value={c.value}>{c.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label htmlFor="quantity">Initial Quantity</Label>
-              <Input
-                id="quantity"
-                type="number"
-                value={formData.quantity}
-                onChange={(e) => setFormData({ ...formData, quantity: parseInt(e.target.value) || 0 })}
-              />
-            </div>
-            <div>
-              <Label htmlFor="min_stock">Min Stock Level</Label>
-              <Input
-                id="min_stock"
-                type="number"
-                value={formData.min_stock_level}
-                onChange={(e) => setFormData({ ...formData, min_stock_level: parseInt(e.target.value) || 0 })}
-              />
-            </div>
-            <div>
-              <Label htmlFor="location">Warehouse Location</Label>
-              <Input
-                id="location"
-                value={formData.warehouse_location}
-                onChange={(e) => setFormData({ ...formData, warehouse_location: e.target.value })}
-                placeholder="e.g., A1-B2"
-              />
-            </div>
-            <div>
-              <Label htmlFor="price">Unit Price ({currency.symbol})</Label>
-              <Input
-                id="price"
-                type="number"
-                step="0.01"
-                value={formData.unit_price}
-                onChange={(e) => setFormData({ ...formData, unit_price: parseFloat(e.target.value) || 0 })}
-              />
-            </div>
-            <div className="col-span-2">
-              <Label htmlFor="image">Image URL</Label>
-              <Input
-                id="image"
-                value={formData.image_url}
-                onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
-                placeholder="https://..."
-              />
-            </div>
-            <div>
-              <Label htmlFor="status">Status</Label>
-              <Select value={formData.status} onValueChange={(v) => setFormData({ ...formData, status: v })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="discontinued">Discontinued</SelectItem>
-                  <SelectItem value="out_of_stock">Out of Stock</SelectItem>
-                </SelectContent>
-              </Select>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+              <div>
+                <Label htmlFor="brand">
+                  Brand
+                </Label>
+
+                <Input
+                  id="brand"
+                  value={formData.brand}
+                  onChange={(e) =>
+                    updateField("brand", e.target.value)
+                  }
+                  placeholder="e.g. Santosa Makmur"
+                />
+              </div>
+
+              <div>
+                <Label>
+                  Category
+                </Label>
+
+                <Select
+                  value={formData.category}
+                  onValueChange={(value) =>
+                    updateField("category", value)
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select category" />
+                  </SelectTrigger>
+
+                  <SelectContent>
+                    {categories.map((category) => (
+                      <SelectItem
+                        key={category.value}
+                        value={category.value}
+                      >
+                        {category.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <Label htmlFor="min_stock_level">
+                  Minimum Stock Level
+                </Label>
+
+                <Input
+                  id="min_stock_level"
+                  type="number"
+                  min="0"
+                  value={formData.min_stock_level}
+                  onChange={(e) =>
+                    updateField(
+                      "min_stock_level",
+                      Number(e.target.value)
+                    )
+                  }
+                />
+
+                <p className="text-xs text-slate-500 mt-1">
+                  Shared minimum stock threshold for this product.
+                </p>
+              </div>
+
+              <div>
+                <Label>
+                  Product Status
+                </Label>
+
+                <Select
+                  value={formData.status}
+                  onValueChange={(value) =>
+                    updateField("status", value)
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+
+                  <SelectContent>
+                    <SelectItem value="active">
+                      Active
+                    </SelectItem>
+
+                    <SelectItem value="discontinued">
+                      Discontinued
+                    </SelectItem>
+
+                    <SelectItem value="out_of_stock">
+                      Out of Stock
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
             </div>
           </div>
-          {product && <ProductSupplierPricing product={product} />}
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-4">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="w-full sm:w-auto">
+
+          {/* -------------------------------- */}
+          {/* PRODUCT VARIANTS */}
+          {/* -------------------------------- */}
+
+          <div className="border-t pt-5 space-y-4">
+
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+
+              <div>
+                <h3 className="font-semibold text-slate-900">
+                  Product Variants
+                </h3>
+
+                <p className="text-sm text-slate-500">
+                  Add a separate SKU and stock quantity for each color.
+                </p>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addVariant}
+              >
+                <Plus className="w-4 h-4 mr-2" />
+                Add Variant
+              </Button>
+
+            </div>
+
+            {formData.variants.map((variant, index) => (
+
+              <div
+                key={variant.id || `new-${index}`}
+                className="border rounded-lg p-4 space-y-4 bg-slate-50"
+              >
+
+                <div className="flex items-center justify-between">
+
+                  <h4 className="font-semibold text-sm">
+                    Variant {index + 1}
+                  </h4>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-red-600 hover:text-red-700"
+                    onClick={() => removeVariant(index)}
+                    disabled={formData.variants.length === 1}
+                  >
+                    <Trash2 className="w-4 h-4 mr-1" />
+                    Remove
+                  </Button>
+
+                </div>
+
+                {/* COLOR AND SKU */}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+                  <div>
+                    <Label>
+                      Color *
+                    </Label>
+
+                    <Input
+                      value={variant.color}
+                      onChange={(e) =>
+                        updateVariant(
+                          index,
+                          "color",
+                          e.target.value
+                        )
+                      }
+                      placeholder="Black, White, Cream"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <Label>
+                      Variant SKU *
+                    </Label>
+
+                    <Input
+                      value={variant.sku}
+                      onChange={(e) =>
+                        updateVariant(
+                          index,
+                          "sku",
+                          e.target.value
+                        )
+                      }
+                      placeholder="e.g. KKB-BLK"
+                      required
+                    />
+                  </div>
+
+                  {/* QUANTITY AND PRICE */}
+
+                  <div>
+                    <Label>
+                      Quantity
+                    </Label>
+
+                    <Input
+                      type="number"
+                      min="0"
+                      value={variant.quantity}
+                      onChange={(e) =>
+                        updateVariant(
+                          index,
+                          "quantity",
+                          Number(e.target.value)
+                        )
+                      }
+                    />
+                  </div>
+
+                  <div>
+                    <Label>
+                      Unit Price ({currency.symbol})
+                    </Label>
+
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={variant.unit_price}
+                      onChange={(e) =>
+                        updateVariant(
+                          index,
+                          "unit_price",
+                          Number(e.target.value)
+                        )
+                      }
+                    />
+                  </div>
+
+                  {/* WAREHOUSE AND SUPPLIER */}
+
+                  <div>
+                    <Label>
+                      Warehouse Location
+                    </Label>
+
+                    <Input
+                      value={variant.warehouse_location}
+                      onChange={(e) =>
+                        updateVariant(
+                          index,
+                          "warehouse_location",
+                          e.target.value
+                        )
+                      }
+                      placeholder="e.g. A1-B2"
+                    />
+                  </div>
+
+                  <div>
+                    <Label>
+                      Supplier
+                    </Label>
+
+                    <Input
+                      value={variant.supplier}
+                      onChange={(e) =>
+                        updateVariant(
+                          index,
+                          "supplier",
+                          e.target.value
+                        )
+                      }
+                      placeholder="Supplier name"
+                    />
+                  </div>
+
+                  {/* IMAGE */}
+
+                  <div className="sm:col-span-2">
+                    <Label>
+                      Variant Image URL
+                    </Label>
+
+                    <Input
+                      value={variant.image_url}
+                      onChange={(e) =>
+                        updateVariant(
+                          index,
+                          "image_url",
+                          e.target.value
+                        )
+                      }
+                      placeholder="https://..."
+                    />
+                  </div>
+
+                  {/* VARIANT STATUS */}
+
+                  <div>
+                    <Label>
+                      Variant Status
+                    </Label>
+
+                    <Select
+                      value={variant.status}
+                      onValueChange={(value) =>
+                        updateVariant(
+                          index,
+                          "status",
+                          value
+                        )
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+
+                      <SelectContent>
+                        <SelectItem value="active">
+                          Active
+                        </SelectItem>
+
+                        <SelectItem value="discontinued">
+                          Discontinued
+                        </SelectItem>
+
+                        <SelectItem value="out_of_stock">
+                          Out of Stock
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                </div>
+              </div>
+
+            ))}
+
+            {/* TOTAL STOCK */}
+
+            <div className="bg-blue-50 border border-blue-100 rounded-lg p-4 flex justify-between items-center">
+              <div>
+                <p className="font-medium text-blue-900">
+                  Total Product Stock
+                </p>
+
+                <p className="text-xs text-blue-700">
+                  Combined quantity of all variants
+                </p>
+              </div>
+
+              <p className="text-2xl font-bold text-blue-900">
+                {totalQuantity}
+              </p>
+            </div>
+
+          </div>
+
+          {/* -------------------------------- */}
+          {/* SUPPLIER PRICING */}
+          {/* -------------------------------- */}
+
+          {product && (
+            <div className="border-t pt-5">
+              <ProductSupplierPricing
+                product={product}
+              />
+            </div>
+          )}
+
+          {/* -------------------------------- */}
+          {/* ACTION BUTTONS */}
+          {/* -------------------------------- */}
+
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-4 border-t">
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              className="w-full sm:w-auto"
+              disabled={saving}
+            >
               Cancel
             </Button>
-            <Button type="submit" disabled={saving} className="w-full sm:w-auto">
-              {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              {product ? "Update" : "Create"} Product
+
+            <Button
+              type="submit"
+              disabled={saving}
+              className="w-full sm:w-auto"
+            >
+              {saving && (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              )}
+
+              {product ? "Update Product" : "Create Product"}
             </Button>
+
           </div>
+
         </form>
       </DialogContent>
     </Dialog>

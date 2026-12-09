@@ -1,414 +1,423 @@
-import { useState, useEffect } from "react";
-import { db } from "@/api/neonClient";
-import { useQuery } from "@tanstack/react-query";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+
+import { useEffect, useMemo, useState } from "react";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2, ArrowDownLeft, ArrowUpRight } from "lucide-react";
-import { formatPrice, useCurrency, convertFromStored, formatPriceFromStored } from "@/lib/currency";
-import InvoiceDocument from "../documents/InvoiceDocument";
-import GoodsReceiptDocument from "../documents/GoodsReceiptDocument";
 
-export default function StockMovementForm({ open, onOpenChange, product, type, onSave }) {
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Loader2,
+  Package,
+} from "lucide-react";
+
+export default function StockMovementForm({
+  open,
+  onOpenChange,
+  product,
+  type = "inbound",
+  onSave,
+}) {
+  const [selectedVariantId, setSelectedVariantId] = useState("");
   const [quantity, setQuantity] = useState(1);
-  const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
-  const [supplierId, setSupplierId] = useState("");
-  const [customerId, setCustomerId] = useState("");
   const [saving, setSaving] = useState(false);
-  const [unitPrice, setUnitPrice] = useState(0);
-  const [purpose, setPurpose] = useState("sale");
-  const [destination, setDestination] = useState("");
-  const [salePrice, setSalePrice] = useState(0);
-  const [purchasePrice, setPurchasePrice] = useState(0);
-  const [vendorId, setVendorId] = useState("");
-  const [docData, setDocData] = useState(null);
 
-  const isInbound = type === "inbound";
-  const currency = useCurrency();
+  // ------------------------------------
+  // GET PRODUCT VARIANTS
+  // ------------------------------------
 
-  const { data: suppliers = [], isLoading: suppliersLoading, isError: suppliersError, error: supplierError, refetch: refetchSuppliers } = useQuery({
-    queryKey: ["suppliers"],
-    queryFn: () => db.entities.Supplier.list(),
-    enabled: open
-  });
+  const variants = useMemo(() => {
+    if (!product) return [];
 
-  const { data: productSuppliers = [], isLoading: pricesLoading, isError: pricesError, error: priceError, refetch: refetchPrices } = useQuery({
-    queryKey: ["product_suppliers", product?.id],
-    queryFn: () => db.entities.ProductSupplier.list({ filter: { product_id: product.id } }),
-    enabled: open && !!product?.id
-  });
+    if (
+      Array.isArray(product.variants) &&
+      product.variants.length > 0
+    ) {
+      return product.variants;
+    }
 
-  const { data: customers = [], isLoading: customersLoading, isError: customersError, error: customerError, refetch: refetchCustomers } = useQuery({
-    queryKey: ["customers"],
-    queryFn: () => db.entities.Customer.list(),
-    enabled: open && !isInbound
-  });
-  const activeCustomers = customers.filter(c => c.status === "active");
-  const activeVendors = suppliers.filter(s => s.type === "vendor" && s.status === "active");
+    // Backward compatibility for products
+    // that have not yet been migrated.
+    return [
+      {
+        id: null,
+        color: "Default",
+        sku: product.sku || "",
+        quantity: Number(product.quantity) || 0,
+        unit_price: Number(product.unit_price) || 0,
+      },
+    ];
+  }, [product]);
+
+  // ------------------------------------
+  // RESET FORM WHEN OPENED
+  // ------------------------------------
 
   useEffect(() => {
-    if (open) {
-      setQuantity(1);
-      setReference("");
-      setNotes("");
-      setSupplierId("");
-      setCustomerId("");
-      setUnitPrice(0);
-      setPurpose("sale");
-      setDestination("");
-      setSalePrice(convertFromStored(product?.unit_price || 0, "IDR"));
-      setPurchasePrice(convertFromStored(product?.unit_price || 0, "IDR"));
-      setVendorId("");
-    }
-  }, [open, product]);
+    if (!open || !product) return;
 
-  const handleVendorChange = (id) => {
-    setVendorId(id);
-    const ps = productSuppliers.find(ps => ps.supplier_id === id);
-    setPurchasePrice(convertFromStored(ps?.unit_price ?? product?.unit_price ?? 0, "IDR"));
+    setSelectedVariantId(
+      variants[0]?.id
+        ? String(variants[0].id)
+        : "legacy-default"
+    );
+
+    setQuantity(1);
+    setNotes("");
+  }, [open, product, variants]);
+
+  // ------------------------------------
+  // SELECTED VARIANT
+  // ------------------------------------
+
+  const selectedVariant = variants.find((variant) => {
+    const variantId = variant.id
+      ? String(variant.id)
+      : "legacy-default";
+
+    return variantId === selectedVariantId;
+  });
+
+  const currentStock = Number(
+    selectedVariant?.quantity || 0
+  );
+
+  const isInbound = type === "inbound";
+
+  // ------------------------------------
+  // FORM VALIDATION
+  // ------------------------------------
+
+  const maxOutbound = currentStock;
+
+  const isInvalidQuantity =
+    !Number.isInteger(Number(quantity)) ||
+    Number(quantity) <= 0 ||
+    (!isInbound && Number(quantity) > maxOutbound);
+
+  const canSave =
+    !!selectedVariant &&
+    !isInvalidQuantity &&
+    !saving;
+
+  // ------------------------------------
+  // SAVE MOVEMENT
+  // ------------------------------------
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    if (!selectedVariant) {
+      alert("Please select a product variant.");
+      return;
+    }
+
+    if (isInvalidQuantity) {
+      alert(
+        isInbound
+          ? "Please enter a valid quantity."
+          : `You only have ${currentStock} units available.`
+      );
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const movementData = {
+        product_id: product.id,
+        product_name: product.name,
+
+        // Important: movement references the
+        // selected color variant.
+        variant_id: selectedVariant.id || null,
+        variant_color: selectedVariant.color,
+        variant_sku: selectedVariant.sku,
+
+        // Use inbound or outbound.
+        type,
+
+        // Send a positive quantity.
+        // Backend determines whether to add
+        // or subtract based on movement type.
+        quantity: Number(quantity),
+
+        notes: notes.trim(),
+      };
+
+      await onSave(movementData);
+
+      onOpenChange(false);
+    } catch (error) {
+      console.error("Stock movement failed:", error);
+
+      alert(
+        error.message || "Failed to save stock movement."
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleSupplierChange = (id) => {
-    setSupplierId(id);
-    const ps = productSuppliers.find(ps => ps.supplier_id === id);
-    if (ps?.unit_price) {
-      setUnitPrice(ps.unit_price);
-    }
-  };
+  if (!product) return null;
 
-
-const handleSubmit = async (e) => {
-  e.preventDefault();
-
-  if (!product?.id) {
-    alert("Product not found");
-    return;
-  }
-
-  if (quantity <= 0) {
-    alert("Quantity must be greater than zero");
-    return;
-  }
-
-  if (!isInbound && quantity > product.quantity) {
-    alert("Insufficient stock");
-    return;
-  }
-
-  setSaving(true);
-
-  try {
-    const selectedSupplier = suppliers.find(
-      s => s.id === supplierId
-    );
-
-    const selectedCustomer = customers.find(
-      c => c.id === customerId
-    );
-
-    const selectedVendor = suppliers.find(
-      s => s.id === vendorId
-    );
-
-    const profit =
-      !isInbound && purpose === "sale"
-        ? (salePrice - purchasePrice) * quantity
-        : undefined;
-
-    await onSave({
-      product_id: product.id,
-      product_name: product.name,
-      type,
-      quantity: isInbound ? quantity : -quantity,
-      reference,
-      notes,
-
-      ...(isInbound && supplierId
-        ? {
-            supplier_id: supplierId,
-            supplier_name: selectedSupplier?.name,
-            unit_price: unitPrice || undefined,
-          }
-        : {}),
-
-      ...(!isInbound && purpose === "sale" && vendorId
-        ? {
-            supplier_id: vendorId,
-            supplier_name: selectedVendor?.name,
-          }
-        : {}),
-
-      ...(!isInbound && customerId
-        ? {
-            customer_id: customerId,
-            customer_name: selectedCustomer?.name,
-          }
-        : {}),
-
-      ...(!isInbound
-        ? {
-            purpose,
-            destination,
-            ...(purpose === "sale"
-              ? {
-                  sale_price: salePrice,
-                  purchase_price: purchasePrice,
-                  profit,
-                }
-              : {}),
-          }
-        : {}),
-    });
-
-    setDocData({
-      product,
-      quantity,
-      reference,
-      notes,
-      date: new Date(),
-      supplier: selectedSupplier,
-      customer: selectedCustomer,
-    });
-
-    onOpenChange(false);
-
-  } catch (error) {
-    console.error("Stock movement failed:", error);
-
-    alert(
-      error.message || "Failed to save stock movement"
-    );
-
-  } finally {
-    setSaving(false);
-  }
-};
-
-
-  if (docData) {
-    return isInbound ? (
-      <GoodsReceiptDocument data={docData} onClose={() => setDocData(null)} />
-    ) : (
-      <InvoiceDocument data={docData} onClose={() => setDocData(null)} />
-    );
-  }
+  // ------------------------------------
+  // UI
+  // ------------------------------------
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+    >
+      <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto w-[calc(100%-1.5rem)] sm:w-auto rounded-lg">
+
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {isInbound ? (
-              <><ArrowDownLeft className="w-5 h-5 text-emerald-600" />Stock In</>
+              <ArrowDownLeft className="w-5 h-5 text-green-600" />
             ) : (
-              <><ArrowUpRight className="w-5 h-5 text-blue-600" />Stock Out</>
+              <ArrowUpRight className="w-5 h-5 text-red-600" />
             )}
+
+            {isInbound ? "Stock In" : "Stock Out"}
           </DialogTitle>
-          <DialogDescription>
-            {product?.name} (Current: {product?.quantity})
-          </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4 mt-4">
-          <div>
-            <Label>Quantity *</Label>
-            <Input
-              type="number"
-              min="1"
-              max={!isInbound ? product?.quantity : undefined}
-              value={quantity}
-              onChange={(e) => setQuantity(parseInt(e.target.value) || 1)}
-              required
-            />
-            {!isInbound && quantity > product?.quantity && (
-              <p className="text-sm text-red-500 mt-1">Cannot exceed current stock</p>
-            )}
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-5 mt-4"
+        >
+
+          {/* PRODUCT INFORMATION */}
+
+          <div className="rounded-lg border bg-slate-50 p-4">
+            <div className="flex items-center gap-3">
+
+              <div className="bg-white border rounded-lg p-2">
+                <Package className="w-6 h-6 text-slate-600" />
+              </div>
+
+              <div>
+                <p className="font-semibold text-slate-900">
+                  {product.name}
+                </p>
+
+                <p className="text-sm text-slate-500">
+                  {product.brand || "No brand"}
+                </p>
+              </div>
+
+            </div>
           </div>
 
-          {isInbound ? (
-            <div>
-              <Label>Supplier</Label>
-              <Select value={supplierId} onValueChange={handleSupplierChange}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a supplier..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {suppliers.filter(s => s.status === "active").map(s => {
-                    const ps = productSuppliers.find(ps => ps.supplier_id === s.id);
-                    return (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name}{ps ? ` — ${formatPriceFromStored(ps.unit_price, currency.code)}` : ""}
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
-              {supplierId && unitPrice > 0 && (
-                <p className="text-xs text-slate-500 mt-1">Unit price: <span className="font-medium text-slate-700">{formatPriceFromStored(unitPrice, currency.code)}</span> · Total: <span className="font-medium text-slate-700">{formatPriceFromStored(unitPrice * quantity, currency.code)}</span></p>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div>
-                <Label>Purpose</Label>
-                <Select value={purpose} onValueChange={(value) => {
-                  setPurpose(value);
-                  if (value !== "sale") {
-                    setCustomerId("");
-                    setVendorId("");
-                    setPurchasePrice(convertFromStored(product?.unit_price || 0, "IDR"));
-                  }
-                }}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="sale">Sale</SelectItem>
-                    <SelectItem value="discard">Discard</SelectItem>
-                    <SelectItem value="return">Return</SelectItem>
-                    <SelectItem value="transfer">Transfer</SelectItem>
-                    <SelectItem value="other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+          {/* SELECT VARIANT */}
 
-              {purpose === "sale" && (
-                <div className="space-y-4">
-                  <div>
-                    <Label htmlFor="stock-out-vendor">Vendor (for purchase price)</Label>
-                    <Select value={vendorId} onValueChange={handleVendorChange} disabled={suppliersLoading || pricesLoading || suppliersError || pricesError || activeVendors.length === 0}>
-                      <SelectTrigger id="stock-out-vendor">
-                        <SelectValue placeholder={suppliersLoading || pricesLoading ? "Loading vendors..." : "Select a vendor..."} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {activeVendors.map(s => {
-                          const ps = productSuppliers.find(ps => ps.supplier_id === s.id);
-                          return (
-                            <SelectItem key={s.id} value={s.id}>
-                              {s.name}{ps?.unit_price != null ? ` — ${formatPriceFromStored(ps.unit_price, currency.code)}` : ""}
-                            </SelectItem>
-                          );
-                        })}
-                      </SelectContent>
-                    </Select>
-                    {suppliersError || pricesError ? (
-                      <div role="alert" className="text-sm text-red-600 mt-1">
-                        {suppliersError && <p>Could not load vendors: {supplierError.message}</p>}
-                        {pricesError && <p>Could not load vendor prices: {priceError.message}</p>}
-                        <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => {
-                          if (suppliersError) refetchSuppliers();
-                          if (pricesError) refetchPrices();
-                        }}>
-                          Retry
-                        </Button>
-                      </div>
-                    ) : !suppliersLoading && !pricesLoading && activeVendors.length === 0 ? (
-                      <p className="text-sm text-slate-500 mt-1">No active vendors found.</p>
-                    ) : null}
-                  </div>
+          <div className="space-y-2">
+            <Label>
+              Product Variant / Color *
+            </Label>
 
-                  <div>
-                    <Label htmlFor="stock-out-customer">Customer</Label>
-                    <Select value={customerId} onValueChange={setCustomerId} disabled={customersLoading || customersError || activeCustomers.length === 0}>
-                      <SelectTrigger id="stock-out-customer">
-                        <SelectValue placeholder={customersLoading ? "Loading customers..." : "Select a customer..."} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {activeCustomers.map(c => (
-                          <SelectItem key={c.id} value={c.id}>{c.name}{c.company ? ` — ${c.company}` : ""}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {customersError ? (
-                      <div role="alert" className="text-sm text-red-600 mt-1">
-                        <p>Could not load customers: {customerError.message}</p>
-                        <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => refetchCustomers()}>
-                          Retry
-                        </Button>
-                      </div>
-                    ) : !customersLoading && activeCustomers.length === 0 ? (
-                      <p className="text-sm text-slate-500 mt-1">No active customers found.</p>
-                    ) : null}
-                  </div>
-                </div>
-              )}
+            <Select
+              value={selectedVariantId}
+              onValueChange={setSelectedVariantId}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Select product color" />
+              </SelectTrigger>
 
-              <div>
-                <Label>Destination</Label>
-                <Input
-                  value={destination}
-                  onChange={(e) => setDestination(e.target.value)}
-                  placeholder={purpose === "discard" ? "Disposal site / reason..." : "Delivery address or location..."}
-                />
-              </div>
+              <SelectContent>
+                {variants.map((variant, index) => {
+                  const variantId = variant.id
+                    ? String(variant.id)
+                    : "legacy-default";
 
-              {purpose === "sale" && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <Label>Purchase Price (per unit)</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={purchasePrice}
-                      onChange={(e) => setPurchasePrice(parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                  <div>
-                    <Label>Sale Price (per unit)</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={salePrice}
-                      onChange={(e) => setSalePrice(parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                  <p className="text-xs text-slate-500 col-span-2">
-                    Profit: <span className={`font-medium ${(salePrice - purchasePrice) >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-                      {formatPrice((salePrice - purchasePrice) * quantity, currency.code)}
-                    </span>
+                  return (
+                    <SelectItem
+                      key={variant.id || `variant-${index}`}
+                      value={variantId}
+                    >
+                      {variant.color || "Default"}
+                      {" — "}
+                      {variant.sku || "No SKU"}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* CURRENT STOCK */}
+
+          {selectedVariant && (
+            <div className="rounded-lg border p-4">
+              <div className="flex justify-between items-center">
+                <div>
+                  <p className="text-sm text-slate-500">
+                    Selected Variant
+                  </p>
+
+                  <p className="font-semibold">
+                    {selectedVariant.color || "Default"}
                   </p>
                 </div>
-              )}
 
+                <div className="text-right">
+                  <p className="text-sm text-slate-500">
+                    Available Stock
+                  </p>
+
+                  <p className="text-xl font-bold">
+                    {currentStock} units
+                  </p>
+                </div>
+              </div>
             </div>
           )}
 
-          <div>
-            <Label>Reference</Label>
+          {/* QUANTITY */}
+
+          <div className="space-y-2">
+            <Label htmlFor="movement-quantity">
+              Quantity *
+            </Label>
+
             <Input
-              value={reference}
-              onChange={(e) => setReference(e.target.value)}
-              placeholder={isInbound ? "PO number..." : "Order number..."}
+              id="movement-quantity"
+              type="number"
+              min="1"
+              step="1"
+              max={isInbound ? undefined : maxOutbound}
+              value={quantity}
+              onChange={(e) =>
+                setQuantity(e.target.value)
+              }
+              required
             />
+
+            {!isInbound && (
+              <p className="text-xs text-slate-500">
+                Maximum available quantity: {currentStock}
+              </p>
+            )}
           </div>
 
-          <div>
-            <Label>Notes</Label>
-            <Textarea
+          {/* MOVEMENT PREVIEW */}
+
+          {selectedVariant && Number(quantity) > 0 && (
+            <div
+              className={`rounded-lg p-4 border ${
+                isInbound
+                  ? "bg-green-50 border-green-100"
+                  : "bg-red-50 border-red-100"
+              }`}
+            >
+              <div className="flex justify-between text-sm">
+                <span>Current Stock</span>
+                <span>{currentStock}</span>
+              </div>
+
+              <div className="flex justify-between text-sm mt-2">
+                <span>
+                  {isInbound ? "Stock Added" : "Stock Removed"}
+                </span>
+
+                <span className="font-semibold">
+                  {isInbound ? "+" : "-"}
+                  {Number(quantity)}
+                </span>
+              </div>
+
+              <div className="border-t mt-3 pt-3 flex justify-between font-semibold">
+                <span>New Stock</span>
+
+                <span>
+                  {isInbound
+                    ? currentStock + Number(quantity)
+                    : currentStock - Number(quantity)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* NOTES */}
+
+          <div className="space-y-2">
+            <Label htmlFor="movement-notes">
+              Notes
+            </Label>
+
+            <Input
+              id="movement-notes"
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Additional notes..."
-              rows={2}
+              onChange={(e) =>
+                setNotes(e.target.value)
+              }
+              placeholder={
+                isInbound
+                  ? "e.g. New supplier delivery"
+                  : "e.g. Customer purchase"
+              }
             />
           </div>
 
-          <div className="flex justify-end gap-3 pt-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          {/* ACTION BUTTONS */}
+
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-4">
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={saving}
+              className="w-full sm:w-auto"
+            >
+              Cancel
+            </Button>
+
             <Button
               type="submit"
-              disabled={saving || (!isInbound && quantity > product?.quantity)}
-              className={isInbound ? "bg-emerald-600 hover:bg-emerald-700" : "bg-blue-600 hover:bg-blue-700"}
+              disabled={!canSave}
+              className={`w-full sm:w-auto ${
+                isInbound
+                  ? "bg-green-600 hover:bg-green-700"
+                  : "bg-red-600 hover:bg-red-700"
+              }`}
             >
-              {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              Confirm {isInbound ? "Stock In" : "Stock Out"}
+              {saving ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : isInbound ? (
+                <ArrowDownLeft className="w-4 h-4 mr-2" />
+              ) : (
+                <ArrowUpRight className="w-4 h-4 mr-2" />
+              )}
+
+              {saving
+                ? "Saving..."
+                : isInbound
+                  ? "Confirm Stock In"
+                  : "Confirm Stock Out"}
             </Button>
+
           </div>
+
         </form>
       </DialogContent>
     </Dialog>

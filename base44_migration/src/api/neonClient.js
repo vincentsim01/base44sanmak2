@@ -1,85 +1,247 @@
 
-const API_URL = (
-  import.meta.env.VITE_API_URL || "http://localhost:3000"
-).replace(/\/$/, "");
+const API_URL =
+  import.meta.env.VITE_API_URL ||
+  "https://base44sanmak2.onrender.com";
+
+// --------------------------------------
+// AUTHENTICATION / HEADERS
+// --------------------------------------
+
+function getHeaders() {
+  const token = localStorage.getItem("stockflow_token");
+
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+// --------------------------------------
+// API REQUEST HELPER
+// --------------------------------------
 
 async function apiRequest(endpoint, options = {}) {
-  const response = await fetch(`${API_URL}/api/${endpoint}`, {
+  const response = await fetch(`${API_URL}${endpoint}`, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      ...getHeaders(),
       ...options.headers,
     },
   });
 
   const text = await response.text();
 
-  let result = null;
+  let data;
 
   try {
-    result = text ? JSON.parse(text) : null;
+    data = text ? JSON.parse(text) : null;
   } catch {
-    result = text;
+    data = text;
   }
 
   if (!response.ok) {
     throw new Error(
-      result?.message || result || `Request failed: ${response.status}`
+      data?.message ||
+      data?.error ||
+      `API request failed: ${response.status}`
     );
   }
 
-  return result;
+  return data;
 }
 
-function createEntity(endpoint) {
+// --------------------------------------
+// GENERIC ENTITY FUNCTIONS
+// --------------------------------------
+
+function createEntity(table) {
   return {
-    list: (params = {}) => {
-      const query = new URLSearchParams();
+    // GET ALL RECORDS
+    list: async (sort = "-created_date", limit) => {
+      const params = new URLSearchParams();
 
-      if (params.sort) query.set("sort", params.sort);
-      if (params.limit) query.set("limit", params.limit);
-      if (params.filter) query.set("filter", JSON.stringify(params.filter));
+      if (sort) params.set("sort", sort);
+      if (limit) params.set("limit", limit);
 
-      const suffix = query.toString() ? `?${query}` : "";
+      const query = params.toString();
 
-      return apiRequest(`${endpoint}${suffix}`);
+      return apiRequest(
+        `/api/${table}${query ? `?${query}` : ""}`
+      );
     },
 
-    get: (id) => apiRequest(`${endpoint}/${id}`),
+    // GET FILTERED RECORDS
+    filter: async (filters = {}, sort, limit) => {
+      const params = new URLSearchParams();
 
-    create: (data) =>
-      apiRequest(endpoint, {
+      params.set("filter", JSON.stringify(filters));
+
+      if (sort) params.set("sort", sort);
+      if (limit) params.set("limit", limit);
+
+      return apiRequest(
+        `/api/${table}?${params.toString()}`
+      );
+    },
+
+    // GET ONE RECORD
+    get: async (id) => {
+      return apiRequest(`/api/${table}/${id}`);
+    },
+
+    // CREATE RECORD
+    create: async (data) => {
+      return apiRequest(`/api/${table}`, {
         method: "POST",
         body: JSON.stringify(data),
-      }),
+      });
+    },
 
-    update: (id, data) =>
-      apiRequest(`${endpoint}/${id}`, {
+    // UPDATE RECORD
+    update: async (id, data) => {
+      return apiRequest(`/api/${table}/${id}`, {
         method: "PATCH",
         body: JSON.stringify(data),
-      }),
+      });
+    },
 
-    delete: (id) =>
-      apiRequest(`${endpoint}/${id}`, {
+    // DELETE RECORD
+    delete: async (id) => {
+      return apiRequest(`/api/${table}/${id}`, {
         method: "DELETE",
-      }),
+      });
+    },
+
+    // COUNT RECORDS
+    count: async () => {
+      return apiRequest(`/api/${table}/count`);
+    },
   };
 }
 
-export const db = {
-  entities: {
-    Product: createEntity("products"),
-    ProductCategory: createEntity("product_categories"),
-    Supplier: createEntity("suppliers"),
-    SupplierCategory: createEntity("supplier_categories"),
-    ProductSupplier: createEntity("product_suppliers"),
-    Customer: createEntity("customers"),
-    StockMovement: {
-      ...createEntity("stock_movements"),
-      deleteAndReverse: (id) =>
-        apiRequest(`stock_movements/${encodeURIComponent(id)}/reverse`, {
-          method: "DELETE",
-        }),
-    },
+// --------------------------------------
+// PRODUCT ENTITY
+// --------------------------------------
+
+// --------------------------------------
+// PRODUCT ENTITY
+// --------------------------------------
+
+const Product = {
+  ...createEntity("products"),
+
+  // CREATE PARENT PRODUCT WITH VARIANTS
+  create: async (data) => {
+    return apiRequest("/api/products", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  // GET PARENT PRODUCT + VARIANTS
+  get: async (id) => {
+    return apiRequest(`/api/products/${id}`);
+  },
+
+  // UPDATE PARENT PRODUCT + ALL SUBMITTED VARIANTS
+  update: async (id, data) => {
+    return apiRequest(`/api/products/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
   },
 };
+
+// --------------------------------------
+// PRODUCT VARIANT ENTITY
+// --------------------------------------
+
+const ProductVariant = {
+  ...createEntity("product_variants"),
+
+  // ADD VARIANT TO EXISTING PRODUCT
+  create: async (productId, data) => {
+    return apiRequest(
+      `/api/products/${productId}/variants`,
+      {
+        method: "POST",
+        body: JSON.stringify(data),
+      }
+    );
+  },
+
+  // UPDATE VARIANT
+  update: async (id, data) => {
+    return apiRequest(`/api/product-variants/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+  },
+
+  // DELETE VARIANT
+  delete: async (id) => {
+    return apiRequest(`/api/product-variants/${id}`, {
+      method: "DELETE",
+    });
+  },
+};
+
+// --------------------------------------
+// STOCK MOVEMENT ENTITY
+// --------------------------------------
+
+const StockMovement = {
+  ...createEntity("stock_movements"),
+
+  // CREATE MOVEMENT
+  create: async (data) => {
+    return apiRequest("/api/stock_movements", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  // UPDATE MOVEMENT
+  update: async (id, data) => {
+    return apiRequest(`/api/stock_movements/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+  },
+
+  // DELETE AND REVERSE MOVEMENT
+  delete: async (id) => {
+    return apiRequest(
+      `/api/stock_movements/${id}/reverse`,
+      {
+        method: "DELETE",
+      }
+    );
+  },
+};
+
+// --------------------------------------
+// DATABASE ENTITIES
+// --------------------------------------
+
+export const db = {
+  entities: {
+    Product,
+    ProductVariant,
+    StockMovement,
+
+    Supplier: createEntity("suppliers"),
+    Customer: createEntity("customers"),
+
+    SupplierCategory: createEntity("supplier_categories"),
+    ProductCategory: createEntity("product_categories"),
+
+    ProductSupplier: createEntity("product_suppliers"),
+  },
+};
+
+// --------------------------------------
+// EXPORT API URL
+// --------------------------------------
+
+export { API_URL };
