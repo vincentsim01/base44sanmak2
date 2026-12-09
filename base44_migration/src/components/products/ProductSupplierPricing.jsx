@@ -134,9 +134,17 @@ export default function ProductSupplierPricing({ product }) {
                 <SelectValue placeholder="Select supplier..." />
               </SelectTrigger>
               <SelectContent>
-                {suppliers.filter(s => s.status === "active").map(s => (
-                  <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                ))}
+                {suppliers
+                  .filter(s =>
+                    s.status === "active" &&
+                    (!records.some(r => r.supplier_id === s.id) ||
+                      s.id === editing?.supplier_id)
+                  )
+                  .map(s => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.name}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
           </div>
