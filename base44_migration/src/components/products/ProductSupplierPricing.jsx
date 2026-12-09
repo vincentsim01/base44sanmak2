@@ -18,7 +18,7 @@ export default function ProductSupplierPricing({ product }) {
   const currency = useCurrency();
   const { data: records = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: ["product_suppliers", product.id],
-    queryFn: () => db.entities.ProductSupplier.list({ filter: { product_id: product.id } }),
+    queryFn: () => db.entities.ProductSupplier.filter({ product_id: product.id }),
     enabled: !!product.id
   });
 
