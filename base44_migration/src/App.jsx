@@ -1,75 +1,99 @@
-import { Toaster } from "@/components/ui/toaster"
-import { QueryClientProvider } from '@tanstack/react-query'
-import { queryClientInstance } from '@/lib/query-client'
-import NavigationTracker from '@/lib/NavigationTracker'
-import { pagesConfig } from './pages.config'
-import { BrowserRouter as Router, Route, Routes } from 'react-router-dom';
-import PageNotFound from './lib/PageNotFound';
-import CustomerTransactions from './pages/CustomerTransactions';
-import { AuthProvider, useAuth } from '@/lib/AuthContext';
-import LocalAuth from '@/components/LocalAuth';
 
-const { Pages, Layout, mainPage } = pagesConfig;
-const mainPageKey = mainPage ?? Object.keys(Pages)[0];
-const MainPage = mainPageKey ? Pages[mainPageKey] : <></>;
+import React from "react";
+import { Routes, Route, Navigate } from "react-router-dom";
 
-const LayoutWrapper = ({ children, currentPageName }) => Layout ?
-  <Layout currentPageName={currentPageName}>{children}</Layout>
-  : <>{children}</>;
+import { useAuth } from "@/lib/AuthContext";
+import ProtectedRoute from "@/components/ProtectedRoute";
 
-const AuthenticatedApp = () => {
-  const { isLoadingAuth, isAuthenticated } = useAuth();
+import Login from "@/pages/Login";
+import Register from "@/pages/Register";
 
-  // Show loading spinner while checking app public settings or auth
+// Import your existing pages
+import Dashboard from "@/pages/Dashboard";
+import Products from "@/pages/Products";
+import POS from "@/pages/POS";
+import Suppliers from "@/pages/Suppliers";
+
+function App() {
+  const { isAuthenticated, isLoadingAuth } = useAuth();
+
   if (isLoadingAuth) {
     return (
-      <div className="fixed inset-0 flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-slate-200 border-t-slate-800 rounded-full animate-spin"></div>
+      <div className="min-h-screen flex items-center justify-center">
+        Loading StockFlow...
       </div>
     );
   }
 
-  if (!isAuthenticated) return <LocalAuth />;
-
-  // Render the main app
   return (
     <Routes>
-      <Route path="/" element={
-        <LayoutWrapper currentPageName={mainPageKey}>
-          <MainPage />
-        </LayoutWrapper>
-      } />
-      {Object.entries(Pages).map(([path, Page]) => (
-        <Route
-          key={path}
-          path={`/${path}`}
-          element={
-            <LayoutWrapper currentPageName={path}>
-              <Page />
-            </LayoutWrapper>
-          }
-        />
-      ))}
-      <Route path="/CustomerTransactions" element={<LayoutWrapper currentPageName="CustomerTransactions"><CustomerTransactions /></LayoutWrapper>} />
-      <Route path="*" element={<PageNotFound />} />
+      {/* Public routes */}
+      <Route
+        path="/login"
+        element={
+          isAuthenticated ? <Navigate to="/" replace /> : <Login />
+        }
+      />
+
+      {/* Admin-only registration */}
+      <Route
+        path="/register"
+        element={
+          <ProtectedRoute adminOnly>
+            <Register />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Protected routes */}
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <Dashboard />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/products"
+        element={
+          <ProtectedRoute>
+            <Products />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/pos"
+        element={
+          <ProtectedRoute>
+            <POS />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/suppliers"
+        element={
+          <ProtectedRoute>
+            <Suppliers />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Unknown routes */}
+      <Route
+        path="*"
+        element={
+          <Navigate
+            to={isAuthenticated ? "/" : "/login"}
+            replace
+          />
+        }
+      />
     </Routes>
   );
-};
-
-
-function App() {
-
-  return (
-    <AuthProvider>
-      <QueryClientProvider client={queryClientInstance}>
-        <Router>
-          <NavigationTracker />
-          <AuthenticatedApp />
-        </Router>
-        <Toaster />
-      </QueryClientProvider>
-    </AuthProvider>
-  )
 }
 
-export default App
+export default App;

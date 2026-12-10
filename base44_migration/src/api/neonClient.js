@@ -4,15 +4,18 @@ const API_URL =
   "https://base44sanmak2.onrender.com";
 
 // --------------------------------------
-// AUTHENTICATION / HEADERS
+// AUTHENTICATION HEADERS
 // --------------------------------------
 
-function getHeaders() {
+function getHeaders(customHeaders = {}) {
   const token = localStorage.getItem("stockflow_token");
 
   return {
     "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(token
+      ? { Authorization: `Bearer ${token}` }
+      : {}),
+    ...customHeaders,
   };
 }
 
@@ -20,18 +23,15 @@ function getHeaders() {
 // API REQUEST HELPER
 // --------------------------------------
 
-async function apiRequest(endpoint, options = {}) {
+export async function apiRequest(endpoint, options = {}) {
   const response = await fetch(`${API_URL}${endpoint}`, {
     ...options,
-    headers: {
-      ...getHeaders(),
-      ...options.headers,
-    },
+    headers: getHeaders(options.headers),
   });
 
   const text = await response.text();
 
-  let data;
+  let data = null;
 
   try {
     data = text ? JSON.parse(text) : null;
@@ -39,19 +39,31 @@ async function apiRequest(endpoint, options = {}) {
     data = text;
   }
 
-if (!response.ok) {
-  console.error("API ERROR:", {
-    endpoint,
-    status: response.status,
-    response: data,
-  });
+  if (!response.ok) {
+    console.error("API ERROR:", {
+      endpoint,
+      status: response.status,
+      response: data,
+    });
 
-  throw new Error(
-    `${data?.message || "API request failed"}: ${
-      data?.error || response.status
-    }`
-  );
-}
+    // Remove expired or invalid login session
+    if (
+      response.status === 401 &&
+      endpoint !== "/api/auth/login"
+    ) {
+      localStorage.removeItem("stockflow_token");
+
+      window.dispatchEvent(
+        new Event("stockflow:unauthorized")
+      );
+    }
+
+    throw new Error(
+      data?.message ||
+      data?.error ||
+      `API request failed (${response.status})`
+    );
+  }
 
   return data;
 }
@@ -92,7 +104,9 @@ function createEntity(table) {
 
     // GET ONE RECORD
     get: async (id) => {
-      return apiRequest(`/api/${table}/${id}`);
+      return apiRequest(
+        `/api/${table}/${encodeURIComponent(id)}`
+      );
     },
 
     // CREATE RECORD
@@ -105,17 +119,23 @@ function createEntity(table) {
 
     // UPDATE RECORD
     update: async (id, data) => {
-      return apiRequest(`/api/${table}/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify(data),
-      });
+      return apiRequest(
+        `/api/${table}/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(data),
+        }
+      );
     },
 
     // DELETE RECORD
     delete: async (id) => {
-      return apiRequest(`/api/${table}/${id}`, {
-        method: "DELETE",
-      });
+      return apiRequest(
+        `/api/${table}/${encodeURIComponent(id)}`,
+        {
+          method: "DELETE",
+        }
+      );
     },
 
     // COUNT RECORDS
@@ -124,10 +144,6 @@ function createEntity(table) {
     },
   };
 }
-
-// --------------------------------------
-// PRODUCT ENTITY
-// --------------------------------------
 
 // --------------------------------------
 // PRODUCT ENTITY
@@ -146,15 +162,20 @@ const Product = {
 
   // GET PARENT PRODUCT + VARIANTS
   get: async (id) => {
-    return apiRequest(`/api/products/${id}`);
+    return apiRequest(
+      `/api/products/${encodeURIComponent(id)}`
+    );
   },
 
-  // UPDATE PARENT PRODUCT + ALL SUBMITTED VARIANTS
+  // UPDATE PARENT PRODUCT + VARIANTS
   update: async (id, data) => {
-    return apiRequest(`/api/products/${id}`, {
-      method: "PUT",
-      body: JSON.stringify(data),
-    });
+    return apiRequest(
+      `/api/products/${encodeURIComponent(id)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }
+    );
   },
 };
 
@@ -168,7 +189,7 @@ const ProductVariant = {
   // ADD VARIANT TO EXISTING PRODUCT
   create: async (productId, data) => {
     return apiRequest(
-      `/api/products/${productId}/variants`,
+      `/api/products/${encodeURIComponent(productId)}/variants`,
       {
         method: "POST",
         body: JSON.stringify(data),
@@ -178,17 +199,23 @@ const ProductVariant = {
 
   // UPDATE VARIANT
   update: async (id, data) => {
-    return apiRequest(`/api/product-variants/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(data),
-    });
+    return apiRequest(
+      `/api/product-variants/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }
+    );
   },
 
   // DELETE VARIANT
   delete: async (id) => {
-    return apiRequest(`/api/product-variants/${id}`, {
-      method: "DELETE",
-    });
+    return apiRequest(
+      `/api/product-variants/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+      }
+    );
   },
 };
 
@@ -209,16 +236,19 @@ const StockMovement = {
 
   // UPDATE MOVEMENT
   update: async (id, data) => {
-    return apiRequest(`/api/stock_movements/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(data),
-    });
+    return apiRequest(
+      `/api/stock_movements/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }
+    );
   },
 
   // DELETE AND REVERSE MOVEMENT
   delete: async (id) => {
     return apiRequest(
-      `/api/stock_movements/${id}/reverse`,
+      `/api/stock_movements/${encodeURIComponent(id)}/reverse`,
       {
         method: "DELETE",
       }
