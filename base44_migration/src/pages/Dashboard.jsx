@@ -23,6 +23,11 @@ export default function Dashboard() {
     queryFn: () => db.entities.StockMovement.list('-created_date', 20)
   });
 
+  const { data: allMovements = [] } = useQuery({
+    queryKey: ["movements", "all"],
+    queryFn: () => db.entities.StockMovement.list("-created_date")
+  });
+
   const { data: transactions = [] } = useQuery({
     queryKey: ['customer_transactions'],
     queryFn: () => db.entities.CustomerTransaction.list('-date')
@@ -233,14 +238,14 @@ export default function Dashboard() {
           <h2 className="text-lg font-semibold text-slate-800 mb-4">Sales Analytics</h2>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2">
-              <MonthlySalesTrend transactions={transactions} />
+              <MonthlySalesTrend movements={allMovements} />
             </div>
             <div>
-              <RevenueByCustomerType transactions={transactions} customers={customers} />
+              <RevenueByCustomerType movements={allMovements} />
             </div>
           </div>
           <div className="mt-6">
-            <TopProducts transactions={transactions} />
+            <TopProducts movements={allMovements} />
           </div>
         </div>
 
