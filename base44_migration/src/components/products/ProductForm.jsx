@@ -33,6 +33,7 @@ import { readProductPhoto } from "./readProductPhoto";
 import { useQuery } from "@tanstack/react-query";
 import { db } from "@/api/neonClient";
 import { useCurrency } from "@/lib/currency";
+import { useWarehouses, warehouseQuantity } from "./WarehouseSelect";
 
 // ------------------------------------
 // DEFAULT VARIANT
@@ -79,6 +80,7 @@ export default function ProductForm({
 
   const [saving, setSaving] = useState(false);
   const [photoError, setPhotoError] = useState("");
+  const warehousesQuery = useWarehouses(open && !!product);
 
   // ------------------------------------
   // LOAD CATEGORIES
@@ -140,6 +142,8 @@ export default function ProductForm({
           supplier: variant.supplier || "",
           image_url: variant.image_url || "",
           status: variant.status || "active",
+          warehouse_stock: variant.warehouse_stock,
+          warehouse_edits: {},
         })),
       });
     } else {
@@ -174,6 +178,16 @@ export default function ProductForm({
             }
           : variant
       ),
+    }));
+  };
+
+  const updateWarehouseQuantity = (index, warehouseId, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      variants: prev.variants.map((variant, i) => i === index ? {
+        ...variant,
+        warehouse_edits: { ...variant.warehouse_edits, [warehouseId]: value },
+      } : variant),
     }));
   };
 
@@ -214,8 +228,11 @@ export default function ProductForm({
   // ------------------------------------
 
   const totalQuantity = formData.variants.reduce(
-    (total, variant) =>
-      total + (Number(variant.quantity) || 0),
+    (total, variant) => total + (Number(variant.quantity) || 0) +
+      Object.entries(variant.warehouse_edits || {}).reduce(
+        (sum, [warehouseId, value]) => sum +
+          (Number(value) || 0) - warehouseQuantity(variant, warehouseId), 0
+      ),
     0
   );
 
@@ -243,6 +260,14 @@ export default function ProductForm({
       if (!variant.sku.trim()) {
         alert(`Please enter a SKU for variant ${i + 1}.`);
         return;
+      }
+
+      for (const value of Object.values(variant.warehouse_edits || {})) {
+        const quantity = Number(value);
+        if (value === "" || !Number.isInteger(quantity) || quantity < 0 || quantity > 2147483647) {
+          alert(`Enter a valid non-negative whole number for variant ${i + 1}.`);
+          return;
+        }
       }
     }
 
@@ -297,7 +322,16 @@ export default function ProductForm({
           ...(variant.id ? { id: variant.id } : {}),
           color: variant.color.trim(),
           sku: variant.sku.trim(),
-          quantity: Number(variant.quantity) || 0,
+          ...(!variant.id ? { quantity: Number(variant.quantity) || 0 } : {}),
+          ...(variant.id && Object.keys(variant.warehouse_edits || {}).length > 0 ? {
+            warehouse_changes: Object.entries(variant.warehouse_edits)
+              .filter(([warehouseId, value]) => Number(value) !== warehouseQuantity(variant, warehouseId))
+              .map(([warehouseId, value]) => ({
+                warehouse_id: warehouseId,
+                quantity: Number(value),
+                previous_quantity: warehouseQuantity(variant, warehouseId),
+              })),
+          } : {}),
           unit_price: Number(variant.unit_price) || 0,
           warehouse_location: variant.warehouse_location,
           supplier: variant.supplier,
@@ -575,7 +609,7 @@ export default function ProductForm({
 
                   {/* QUANTITY AND PRICE */}
 
-                  <div>
+                  {!variant.id && <div>
                     <Label>
                       Quantity
                     </Label>
@@ -592,7 +626,49 @@ export default function ProductForm({
                         )
                       }
                     />
-                  </div>
+                  </div>}
+
+                  {variant.id && (
+                    <div className="sm:col-span-2 space-y-2">
+                      <p className="text-sm font-medium">Quantity by warehouse</p>
+                      <p className="text-xs text-slate-500">
+                        Adjusting these quantities does not create stock movements.
+                      </p>
+                      {!Array.isArray(variant.warehouse_stock) ? (
+                        <p role="alert" className="text-sm text-red-600">
+                          Warehouse stock is unavailable. Update the backend and reload the product.
+                        </p>
+                      ) : warehousesQuery.isLoading ? (
+                        <p className="text-sm text-slate-500">Loading warehouses...</p>
+                      ) : warehousesQuery.isError ? (
+                        <div role="alert" className="text-sm text-red-600">
+                          Could not load warehouses: {warehousesQuery.error.message}{" "}
+                          <Button type="button" variant="outline" size="sm" onClick={() => warehousesQuery.refetch()}>
+                            Retry
+                          </Button>
+                        </div>
+                      ) : (
+                        (warehousesQuery.data || []).map((warehouse) => (
+                          <div key={warehouse.id} className="flex items-center justify-between gap-3">
+                            <Label htmlFor={`variant-${index}-warehouse-${warehouse.id}`}>
+                              {warehouse.name}{warehouse.is_active === false ? " (inactive)" : ""}
+                            </Label>
+                            <Input
+                              id={`variant-${index}-warehouse-${warehouse.id}`}
+                              className="w-28"
+                              type="number"
+                              min="0"
+                              max="2147483647"
+                              step="1"
+                              required
+                              value={variant.warehouse_edits?.[warehouse.id] ?? warehouseQuantity(variant, warehouse.id)}
+                              onChange={(e) => updateWarehouseQuantity(index, warehouse.id, e.target.value)}
+                            />
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <Label>

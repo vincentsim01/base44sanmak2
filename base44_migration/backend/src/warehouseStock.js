@@ -67,6 +67,46 @@ export async function changeWarehouseStock(client, { productId, variantId, wareh
   throw fail(`Insufficient stock in ${warehouse.name}. Available: ${available}`);
 }
 
+export async function updateWarehouseQuantities(client, productId, variantId, changes) {
+  if (!Array.isArray(changes)) throw fail("Warehouse quantities must be an array");
+
+  const seen = new Set();
+  for (const change of changes) {
+    if (!change || typeof change.warehouse_id !== "string" || !change.warehouse_id.trim() ||
+        !Number.isInteger(change.quantity) || change.quantity < 0 || change.quantity > 2147483647 ||
+        !Number.isInteger(change.previous_quantity) || change.previous_quantity < 0 ||
+        change.previous_quantity > 2147483647 || seen.has(change.warehouse_id)) {
+      throw fail("Invalid or duplicate warehouse quantity");
+    }
+    seen.add(change.warehouse_id);
+  }
+
+  for (const change of [...changes].sort((a, b) => a.warehouse_id.localeCompare(b.warehouse_id))) {
+    const warehouse = await client.query("SELECT id FROM warehouses WHERE id = $1", [change.warehouse_id]);
+    if (!warehouse.rows.length) throw fail("Warehouse not found", 404);
+    const existing = await client.query(
+      "SELECT quantity FROM product_inventory WHERE variant_id = $1 AND warehouse_id = $2 FOR UPDATE",
+      [variantId, change.warehouse_id]
+    );
+    if (Number(existing.rows[0]?.quantity ?? 0) !== change.previous_quantity) {
+      throw fail("Warehouse stock changed while editing. Reload the product and try again.", 409);
+    }
+    await client.query(
+      `INSERT INTO product_inventory (id, product_id, variant_id, warehouse_id, quantity)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (variant_id, warehouse_id)
+       DO UPDATE SET quantity = EXCLUDED.quantity, updated_date = NOW()`,
+      [`inventory-${randomUUID()}`, productId, variantId, change.warehouse_id, change.quantity]
+    );
+  }
+  await client.query(
+    `UPDATE product_variants SET quantity = (
+       SELECT COALESCE(SUM(quantity), 0)::int FROM product_inventory WHERE variant_id = $1
+     ), updated_date = NOW() WHERE id = $1 AND product_id = $2`,
+    [variantId, productId]
+  );
+}
+
 // Makes warehouse totals match the variant quantity. Differences go to the
 // main warehouse first, then are taken from other warehouses if needed.
 export async function reconcileVariantInventory(client, variantId) {

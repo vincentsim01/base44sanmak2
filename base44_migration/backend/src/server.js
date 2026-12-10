@@ -14,6 +14,7 @@ import {
   reconcileProductInventory,
   reconcileVariantInventory,
   resolveWarehouse,
+  updateWarehouseQuantities,
   warehouseStockJson,
 } from "./warehouseStock.js";
 
@@ -1098,6 +1099,12 @@ app.put("/api/products/:id", async (req, res) => {
         variantData.sku = String(variantData.sku).trim();
         variantData.color = String(variantData.color).trim();
 
+        if (variant.warehouse_changes !== undefined && (!variant.id || variant.quantity !== undefined)) {
+          const error = new Error("Warehouse changes require an existing variant without a total quantity");
+          error.status = 400;
+          throw error;
+        }
+
         if (variant.id) {
           const columns = Object.keys(variantData);
           const setSQL = columns
@@ -1122,6 +1129,9 @@ app.put("/api/products/:id", async (req, res) => {
             throw new Error(
               `Variant ${variant.id} was not found in this product`
             );
+          }
+          if (variant.warehouse_changes !== undefined) {
+            await updateWarehouseQuantities(client, req.params.id, variant.id, variant.warehouse_changes);
           }
         } else {
           const insertData = {
@@ -1210,7 +1220,7 @@ app.put("/api/products/:id", async (req, res) => {
     console.error("PUT /api/products/:id:", error);
 
     return res.status(error.status || 500).json({
-      message: "Could not update product and variants",
+      message: error.status ? error.message : "Could not update product and variants",
       error: error.message,
     });
   } finally {
