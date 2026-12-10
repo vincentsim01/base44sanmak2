@@ -2,230 +2,195 @@
 import express from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import {
-  authenticateToken,
-  requireAdmin,
-} from "../middleware/auth.js";
+import { randomUUID } from "node:crypto";
+import { authenticateToken } from "../middleware/auth.js";
 
 const router = express.Router();
 
-// --------------------------------------
-// LOGIN
+// ========================================
+// PUBLIC REGISTER
+// POST /api/auth/register
+// ========================================
+
+router.post("/register", async (req, res) => {
+  try {
+    const pool = req.app.locals.pool;
+    const { name, email, password } = req.body;
+
+    if (!name || !email || !password) {
+      return res.status(400).json({
+        message: "Name, email and password are required"
+      });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({
+        message: "Password must contain at least 8 characters"
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const hash = await bcrypt.hash(password, 10);
+
+    const result = await pool.query(
+      `INSERT INTO app_users (
+        id, name, email, password_hash, role,
+        is_active, created_date, updated_date
+      )
+      VALUES ($1, $2, $3, $4, 'user', TRUE, NOW(), NOW())
+      RETURNING id, name, email, role`,
+      [
+        randomUUID(),
+        name.trim(),
+        normalizedEmail,
+        hash
+      ]
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Registration successful",
+      user: result.rows[0]
+    });
+
+  } catch (error) {
+    console.error("REGISTER ERROR:", error);
+
+    if (error.code === "23505") {
+      return res.status(409).json({
+        message: "Email already registered"
+      });
+    }
+
+    return res.status(500).json({
+      message: "Registration failed",
+      error: error.message
+    });
+  }
+});
+
+// ========================================
+// PUBLIC LOGIN
 // POST /api/auth/login
-// --------------------------------------
+// ========================================
 
 router.post("/login", async (req, res) => {
   try {
-    const { email, password } = req.body || {};
+    const pool = req.app.locals.pool;
+    const { email, password } = req.body;
 
     if (!email || !password) {
       return res.status(400).json({
-        message: "Email and password are required",
-      });
-    }
-
-    if (!process.env.JWT_SECRET) {
-      console.error("JWT_SECRET is not configured");
-
-      return res.status(500).json({
-        message: "Authentication is not configured",
-      });
-    }
-
-    const pool = req.app.locals.pool;
-
-    if (!pool) {
-      return res.status(500).json({
-        message: "Database connection unavailable",
+        message: "Email and password are required"
       });
     }
 
     const result = await pool.query(
-      `SELECT id, name, email, password_hash, role, is_active
+      `SELECT *
        FROM app_users
        WHERE LOWER(email) = LOWER($1)
        LIMIT 1`,
-      [String(email).trim()]
+      [email.trim()]
     );
 
-    const user = result.rows[0];
-
-    if (!user || !user.is_active) {
+    if (result.rows.length === 0) {
       return res.status(401).json({
-        message: "Invalid email or password",
+        message: "Invalid email or password"
       });
     }
 
-    const passwordMatches = await bcrypt.compare(
-      String(password),
+    const user = result.rows[0];
+
+    if (!user.is_active) {
+      return res.status(403).json({
+        message: "Account is inactive"
+      });
+    }
+
+    const validPassword = await bcrypt.compare(
+      password,
       user.password_hash
     );
 
-    if (!passwordMatches) {
+    if (!validPassword) {
       return res.status(401).json({
-        message: "Invalid email or password",
+        message: "Invalid email or password"
       });
+    }
+
+    if (!process.env.JWT_SECRET) {
+      throw new Error("JWT_SECRET is missing");
     }
 
     const token = jwt.sign(
       {
         id: user.id,
+        role: user.role
       },
       process.env.JWT_SECRET,
-      {
-        expiresIn: "8h",
-      }
+      { expiresIn: "8h" }
     );
 
     return res.json({
+      success: true,
       message: "Login successful",
       token,
       user: {
         id: user.id,
         name: user.name,
         email: user.email,
-        role: user.role,
-      },
+        role: user.role
+      }
     });
 
   } catch (error) {
-    console.error("POST /api/auth/login:", error);
+    console.error("LOGIN ERROR:", error);
 
     return res.status(500).json({
-      message: "Could not log in",
+      message: "Login failed",
+      error: error.message
     });
   }
 });
 
-// --------------------------------------
-// CURRENT USER
+// ========================================
+// GET CURRENT USER
 // GET /api/auth/me
-// --------------------------------------
+// ========================================
 
-router.get(
-  "/me",
-  authenticateToken,
-  (req, res) => {
-    return res.json({
-      user: req.user,
-    });
-  }
-);
+router.get("/me", authenticateToken, async (req, res) => {
+  try {
+    const pool = req.app.locals.pool;
 
-// --------------------------------------
-// REGISTER USER
-// POST /api/auth/register
-// ADMIN ONLY
-// --------------------------------------
+    const result = await pool.query(
+      `SELECT id, name, email, role, is_active
+       FROM app_users
+       WHERE id = $1`,
+      [req.user.id]
+    );
 
-router.post(
-  "/register",
-  authenticateToken,
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const {
-        name,
-        email,
-        password,
-        role = "user",
-      } = req.body || {};
-
-      if (!name || !email || !password) {
-        return res.status(400).json({
-          message: "Name, email, and password are required",
-        });
-      }
-
-      if (String(password).length < 8) {
-        return res.status(400).json({
-          message: "Password must contain at least 8 characters",
-        });
-      }
-
-      if (!["admin", "user"].includes(role)) {
-        return res.status(400).json({
-          message: "Invalid user role",
-        });
-      }
-
-      const pool = req.app.locals.pool;
-
-      if (!pool) {
-        return res.status(500).json({
-          message: "Database connection unavailable",
-        });
-      }
-
-      const cleanName = String(name).trim();
-      const cleanEmail = String(email).trim().toLowerCase();
-
-      if (!cleanName || !cleanEmail) {
-        return res.status(400).json({
-          message: "Name and email cannot be empty",
-        });
-      }
-
-      const passwordHash = await bcrypt.hash(
-        String(password),
-        12
-      );
-
-      const result = await pool.query(
-        `INSERT INTO app_users (
-          id,
-          name,
-          email,
-          password_hash,
-          role,
-          is_active,
-          created_date,
-          updated_date
-        )
-        VALUES (
-          gen_random_uuid()::text,
-          $1,
-          $2,
-          $3,
-          $4,
-          TRUE,
-          NOW(),
-          NOW()
-        )
-        RETURNING
-          id,
-          name,
-          email,
-          role,
-          is_active,
-          created_date`,
-        [
-          cleanName,
-          cleanEmail,
-          passwordHash,
-          role,
-        ]
-      );
-
-      return res.status(201).json({
-        message: "User created successfully",
-        user: result.rows[0],
-      });
-
-    } catch (error) {
-      if (error.code === "23505") {
-        return res.status(409).json({
-          message: "Email address is already registered",
-        });
-      }
-
-      console.error("POST /api/auth/register:", error);
-
-      return res.status(500).json({
-        message: "Could not create user",
+    if (
+      result.rows.length === 0 ||
+      !result.rows[0].is_active
+    ) {
+      return res.status(401).json({
+        message: "User not found or inactive"
       });
     }
+
+    return res.json({
+      success: true,
+      user: result.rows[0]
+    });
+
+  } catch (error) {
+    console.error("GET CURRENT USER ERROR:", error);
+
+    return res.status(500).json({
+      message: "Could not retrieve user"
+    });
   }
-);
+});
 
 export default router;
