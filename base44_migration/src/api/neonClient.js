@@ -24,10 +24,17 @@ function getHeaders(customHeaders = {}) {
 // --------------------------------------
 
 export async function apiRequest(endpoint, options = {}) {
-  const response = await fetch(`${API_URL}${endpoint}`, {
+let response;
+
+try {
+  response = await fetch(`${API_URL}${endpoint}`, {
     ...options,
     headers: getHeaders(options.headers),
   });
+} catch (error) {
+  console.error("NETWORK ERROR:", endpoint, error);
+  throw error;
+}
 
   const text = await response.text();
 
