@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { db } from "@/api/neonClient";
+import { resolveMovementParty } from "./movementParty";
 
 import {
   Dialog,
@@ -179,9 +180,10 @@ export default function StockMovementForm({
     let createdParty = null;
 
     try {
-      let party = null;
+      const party = await resolveMovementParty(
+        partySelection, newPartyName, parties, partyEntity, partyLabel
+      );
       if (partySelection === "new") {
-        party = await partyEntity.create({ name: newPartyName.trim() });
         createdParty = party;
         queryClient.setQueryData([partyKey], (previous = []) => [
           ...previous,
@@ -189,11 +191,6 @@ export default function StockMovementForm({
         ]);
         setPartySelection(`existing:${party.id}`);
         queryClient.invalidateQueries({ queryKey: [partyKey] });
-      } else if (partySelection !== "none") {
-        party = parties.find((record) => `existing:${record.id}` === partySelection);
-        if (!party) {
-          throw new Error(`Selected ${partyLabel} is no longer available. Please select another.`);
-        }
       }
 
       const movementData = {
@@ -250,7 +247,9 @@ export default function StockMovementForm({
   return (
     <Dialog
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(nextOpen) => {
+        if (!saving) onOpenChange(nextOpen);
+      }}
     >
       <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto w-[calc(100%-1.5rem)] sm:w-auto rounded-lg">
 
