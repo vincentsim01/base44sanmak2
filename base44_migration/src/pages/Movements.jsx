@@ -9,6 +9,7 @@ import {
 import { db } from "@/api/neonClient";
 
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -24,7 +25,6 @@ import { Button } from "@/components/ui/button";
 import MovementEditForm from "@/components/products/MovementEditForm";
 
 import {
-  convertFromStored,
   formatPrice,
   formatPriceFromStored,
   useCurrency,
@@ -33,15 +33,21 @@ import {
 import { groupMovements } from "./movementGroups";
 import {
   getMovementValue,
+  getMovementSpend,
   summarizeMovementValues,
 } from "./movementValue";
+import {
+  getAmountFilterError,
+  getMovementDateRange,
+  matchesMovementAmount,
+  matchesMovementDate,
+} from "./movementFilters";
 
 import {
   Search,
   ArrowDownLeft,
   ArrowUpRight,
   RefreshCw,
-  MapPin,
   Pencil,
   Trash2,
 } from "lucide-react";
@@ -100,6 +106,11 @@ const hasPrice = (value) =>
 export default function Movements() {
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [datePeriod, setDatePeriod] = useState("all");
+  const [dateValue, setDateValue] = useState("");
+  const [amountMetric, setAmountMetric] = useState("all");
+  const [minAmount, setMinAmount] = useState("");
+  const [maxAmount, setMaxAmount] = useState("");
 
   const [editingMovement, setEditingMovement] = useState(null);
 
@@ -205,6 +216,23 @@ export default function Movements() {
   // SEARCH AND FILTER
   // ------------------------------------
 
+  const dateRange = getMovementDateRange(datePeriod, dateValue);
+  const amountError = amountMetric === "all" ? "" : getAmountFilterError(minAmount, maxAmount);
+  const hasFilters = !!searchTerm || typeFilter !== "all" ||
+    datePeriod !== "all" || amountMetric !== "all";
+
+  const changeDatePeriod = (period) => {
+    const now = new Date();
+    const formats = {
+      date: "yyyy-MM-dd",
+      week: "RRRR-'W'II",
+      month: "yyyy-MM",
+      year: "yyyy",
+    };
+    setDatePeriod(period);
+    setDateValue(formats[period] ? format(now, formats[period]) : "");
+  };
+
   const filteredMovements = movements.filter(
     (movement) => {
       const search = searchTerm.toLowerCase().trim();
@@ -242,7 +270,9 @@ export default function Movements() {
         typeFilter === "all" ||
         movement.type === typeFilter;
 
-      return matchesSearch && matchesType;
+      return matchesSearch && matchesType &&
+        matchesMovementDate(movement, dateRange) &&
+        matchesMovementAmount(movement, amountMetric, minAmount, maxAmount);
     }
   );
 
@@ -298,27 +328,7 @@ export default function Movements() {
   // ------------------------------------
 
   const totalSpend = filteredMovements.reduce(
-    (total, movement) => {
-      const unitCost =
-        movement.type === "inbound" && hasPrice(movement.unit_price)
-          ? movement.unit_price
-          : movement.purchase_price;
-
-      if (!hasPrice(unitCost)) {
-        return total;
-      }
-
-      const movementSpend =
-        Math.abs(Number(movement.quantity) || 0) *
-        Number(unitCost);
-
-      return (
-        total +
-        (movement.type === "inbound" && hasPrice(movement.unit_price)
-          ? convertFromStored(movementSpend, "IDR")
-          : movementSpend)
-      );
-    },
+    (total, movement) => total + (getMovementSpend(movement) ?? 0),
     0
   );
 
@@ -386,7 +396,7 @@ export default function Movements() {
           value={typeFilter}
           onValueChange={setTypeFilter}
         >
-          <SelectTrigger className="w-full md:w-48">
+          <SelectTrigger aria-label="Movement type" className="w-full md:w-48">
             <SelectValue placeholder="Filter movement" />
           </SelectTrigger>
 
@@ -410,6 +420,92 @@ export default function Movements() {
         </Select>
 
       </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="space-y-2">
+          <Label htmlFor="movement-date-period">Date period</Label>
+          <select
+            id="movement-date-period"
+            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+            value={datePeriod}
+            onChange={(event) => changeDatePeriod(event.target.value)}
+          >
+            <option value="all">All dates</option>
+            <option value="date">Date</option>
+            <option value="week">Week (Monday–Sunday)</option>
+            <option value="month">Month</option>
+            <option value="ytd">Year to date</option>
+            <option value="year">Year</option>
+          </select>
+        </div>
+
+        {["date", "week", "month", "year"].includes(datePeriod) && (
+          <div className="space-y-2">
+            <Label htmlFor="movement-date-value">Select {datePeriod}</Label>
+            <Input
+              id="movement-date-value"
+              type={datePeriod === "date" ? "date" : datePeriod === "week" ? "week" : datePeriod === "month" ? "month" : "number"}
+              min={datePeriod === "year" ? "1" : undefined}
+              max={datePeriod === "year" ? "9999" : undefined}
+              step={datePeriod === "year" ? "1" : undefined}
+              placeholder={datePeriod === "week" ? "YYYY-Www" : undefined}
+              value={dateValue}
+              onChange={(event) => setDateValue(event.target.value)}
+            />
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <Label htmlFor="movement-amount-metric">Amount filter</Label>
+          <select
+            id="movement-amount-metric"
+            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+            value={amountMetric}
+            onChange={(event) => setAmountMetric(event.target.value)}
+          >
+            <option value="all">All amounts</option>
+            <option value="received">Total received / sold</option>
+            <option value="spend">Total spend</option>
+          </select>
+        </div>
+
+        {amountMetric !== "all" && (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor="movement-min-amount">Minimum (IDR)</Label>
+              <Input id="movement-min-amount" type="number" min="0" step="any" value={minAmount} onChange={(event) => setMinAmount(event.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="movement-max-amount">Maximum (IDR)</Label>
+              <Input id="movement-max-amount" type="number" min="0" step="any" value={maxAmount} onChange={(event) => setMaxAmount(event.target.value)} />
+            </div>
+          </>
+        )}
+        {hasFilters && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setSearchTerm("");
+              setTypeFilter("all");
+              setDatePeriod("all");
+              setDateValue("");
+              setAmountMetric("all");
+              setMinAmount("");
+              setMaxAmount("");
+            }}
+          >
+            Clear filters
+          </Button>
+        )}
+      </div>
+      {datePeriod !== "all" && !dateRange && (
+        <p role="alert" className="text-sm text-red-600">Select a valid {datePeriod}.</p>
+      )}
+      {amountError && <p role="alert" className="text-sm text-red-600">{amountError}</p>}
+      {amountMetric !== "all" && (
+        <p className="text-sm text-gray-500">Amounts are in IDR, per movement. Movements without a value are excluded.</p>
+      )}
 
       {/* DELETE ERROR */}
 
@@ -484,7 +580,7 @@ export default function Movements() {
                             : "Show"}{" "}
                           reference {group.reference} (
                           {group.movements.length}{" "}
-                          {searchTerm || typeFilter !== "all"
+                          {hasFilters
                             ? "matching "
                             : ""}
                           {group.movements.length === 1
@@ -555,19 +651,7 @@ export default function Movements() {
                       : NaN;
 
                     // Spend
-                    const spendField =
-                      movement.type === "inbound" && hasPrice(movement.unit_price)
-                        ? "unit_price"
-                        : "purchase_price";
-
-                    const unitCost =
-                      movement[spendField];
-
-                    const spend = hasPrice(unitCost)
-                      ? Math.abs(
-                          Number(movement.quantity) || 0
-                        ) * Number(unitCost)
-                      : null;
+                    const spend = getMovementSpend(movement);
 
                     // Received / sold value
                     const value =
@@ -649,15 +733,7 @@ export default function Movements() {
                         <td className="p-4">
                           {spend == null
                             ? ""
-                            : spendField === "unit_price"
-                              ? formatPriceFromStored(
-                                  spend,
-                                  currency.code
-                                )
-                              : formatPrice(
-                                  spend,
-                                  currency.code
-                                )}
+                            : formatPrice(spend, currency.code)}
                         </td>
 
                         {/* TOTAL RECEIVED / SOLD */}

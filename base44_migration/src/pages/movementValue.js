@@ -1,6 +1,26 @@
 
 import { convertFromStored } from "../lib/currency.js";
 
+export function getMovementSpend(movement) {
+  const usesStoredPrice =
+    movement.type === "inbound" &&
+    movement.unit_price != null &&
+    movement.unit_price !== "" &&
+    Number.isFinite(Number(movement.unit_price));
+  const price = usesStoredPrice ? movement.unit_price : movement.purchase_price;
+  const quantity = movement.quantity;
+
+  if (
+    price == null || price === "" || !Number.isFinite(Number(price)) ||
+    quantity == null || quantity === "" || !Number.isFinite(Number(quantity))
+  ) {
+    return null;
+  }
+
+  const amount = Math.abs(Number(quantity)) * Number(price);
+  return usesStoredPrice ? convertFromStored(amount, "IDR") : amount;
+}
+
 export function getMovementValue(movement) {
   const quantity =
     movement.quantity == null || movement.quantity === ""
