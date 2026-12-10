@@ -20,12 +20,17 @@ function MovementDocument({ movements, reference, currencyCode, logoUrl }) {
         </div>
       </header>
       <table>
-        <thead><tr><th>Item</th><th>Movement</th><th className="number">Quantity</th><th className="number">Price / unit</th><th className="number">Total cost</th></tr></thead>
+        <thead><tr><th>Item</th><th>Movement</th><th className="number">Quantity</th><th className="number">Unit cost</th><th className="number">Total cost</th></tr></thead>
         <tbody>
           {rows.map((row, index) => (
             <tr key={row.id || index}>
               <td>{row.product}{row.variant && <div>{row.variant}</div>}{row.sku && <div>SKU: {row.sku}</div>}</td>
-              <td>{row.type}</td>
+              <td>
+                {row.type}
+                {row.party && <div>{row.partyLabel}: {row.party}</div>}
+                {row.destination && <div>Destination: {row.destination}</div>}
+                {row.notes && <div>Remarks: {row.notes}</div>}
+              </td>
               <td className="number">{row.quantity ?? ""}</td>
               <td className="number">{money(row.price)}</td>
               <td className="number">{money(row.amount)}</td>
