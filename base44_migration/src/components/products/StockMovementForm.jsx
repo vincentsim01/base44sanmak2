@@ -1,5 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { db } from "@/api/neonClient";
 
 import {
   Dialog,
@@ -39,10 +41,21 @@ export default function StockMovementForm({
   const [notes, setNotes] = useState("");
   const [price, setPrice] = useState("");
   const [purpose, setPurpose] = useState("");
-  const [customerName, setCustomerName] = useState("");
-  const [supplierName, setSupplierName] = useState("");
+  const [partySelection, setPartySelection] = useState("none");
+  const [newPartyName, setNewPartyName] = useState("");
   const [destination, setDestination] = useState("");
   const [saving, setSaving] = useState(false);
+  const queryClient = useQueryClient();
+  const isInbound = type === "inbound";
+  const partyLabel = isInbound ? "supplier" : "customer";
+  const partyKey = isInbound ? "suppliers" : "customers";
+  const partyEntity = isInbound ? db.entities.Supplier : db.entities.Customer;
+  const partiesQuery = useQuery({
+    queryKey: [partyKey],
+    queryFn: () => partyEntity.list(),
+    enabled: open && !!product,
+  });
+  const parties = partiesQuery.data || [];
 
   // ------------------------------------
   // GET PRODUCT VARIANTS
@@ -88,8 +101,8 @@ export default function StockMovementForm({
     setNotes("");
     setPrice("");
     setPurpose("");
-    setCustomerName("");
-    setSupplierName("");
+    setPartySelection("none");
+    setNewPartyName("");
     setDestination("");
   }, [open, product, variants]);
 
@@ -108,8 +121,6 @@ export default function StockMovementForm({
   const currentStock = Number(
     selectedVariant?.quantity || 0
   );
-
-  const isInbound = type === "inbound";
 
   // ------------------------------------
   // FORM VALIDATION
@@ -130,6 +141,7 @@ export default function StockMovementForm({
     !!selectedVariant &&
     !isInvalidQuantity &&
     !isInvalidPrice &&
+    (partySelection !== "new" || !!newPartyName.trim()) &&
     !saving;
 
   // ------------------------------------
@@ -158,9 +170,32 @@ export default function StockMovementForm({
       return;
     }
 
+    if (partySelection === "new" && !newPartyName.trim()) {
+      alert(`Please enter a ${partyLabel} name.`);
+      return;
+    }
+
     setSaving(true);
+    let createdParty = null;
 
     try {
+      let party = null;
+      if (partySelection === "new") {
+        party = await partyEntity.create({ name: newPartyName.trim() });
+        createdParty = party;
+        queryClient.setQueryData([partyKey], (previous = []) => [
+          ...previous,
+          party,
+        ]);
+        setPartySelection(`existing:${party.id}`);
+        queryClient.invalidateQueries({ queryKey: [partyKey] });
+      } else if (partySelection !== "none") {
+        party = parties.find((record) => `existing:${record.id}` === partySelection);
+        if (!party) {
+          throw new Error(`Selected ${partyLabel} is no longer available. Please select another.`);
+        }
+      }
+
       const movementData = {
         product_id: product.id,
         product_name: product.name,
@@ -185,8 +220,8 @@ export default function StockMovementForm({
         }),
         purpose: purpose || null,
         ...(isInbound
-          ? { supplier_name: supplierName.trim() || null }
-          : { customer_name: customerName.trim() || null }),
+          ? { supplier_id: party?.id || null, supplier_name: party?.name || null }
+          : { customer_id: party?.id || null, customer_name: party?.name || null }),
         destination: destination.trim() || null,
       };
 
@@ -197,7 +232,9 @@ export default function StockMovementForm({
       console.error("Stock movement failed:", error);
 
       alert(
-        error.message || "Failed to save stock movement."
+        createdParty
+          ? `${partyLabel} "${createdParty.name}" was created, but the movement was not saved. ${error.message || "Please retry."}`
+          : error.message || "Failed to save stock movement."
       );
     } finally {
       setSaving(false);
@@ -384,25 +421,40 @@ export default function StockMovementForm({
               </div>
             )}
 
-            {isInbound ? (
-              <div className="space-y-2">
-                <Label htmlFor="movement-supplier">Supplier</Label>
+            <div className="space-y-2">
+              <Label htmlFor="movement-party">{isInbound ? "Supplier" : "Customer"}</Label>
+              <select
+                id="movement-party"
+                className="w-full h-10 rounded-md border bg-background px-3 text-sm"
+                value={partySelection}
+                onChange={(e) => setPartySelection(e.target.value)}
+                disabled={partiesQuery.isLoading || partiesQuery.isError || saving}
+              >
+                <option value="none">None</option>
+                <option value="new">Add new {partyLabel}</option>
+                {parties.map((party) => (
+                  <option key={party.id} value={`existing:${party.id}`}>
+                    {party.name}{party.status === "inactive" ? " (inactive)" : ""}
+                  </option>
+                ))}
+              </select>
+              {partiesQuery.isLoading && <p className="text-xs text-slate-500">Loading {partyKey}...</p>}
+              {partiesQuery.isError && (
+                <div role="alert" className="text-sm text-red-600">
+                  Could not load {partyKey}: {partiesQuery.error.message}{" "}
+                  <Button type="button" variant="outline" size="sm" onClick={() => partiesQuery.refetch()}>Retry</Button>
+                </div>
+              )}
+              {partySelection === "new" && (
                 <Input
-                  id="movement-supplier"
-                  value={supplierName}
-                  onChange={(e) => setSupplierName(e.target.value)}
+                  aria-label={`New ${partyLabel} name`}
+                  placeholder={`Enter new ${partyLabel} name`}
+                  value={newPartyName}
+                  onChange={(e) => setNewPartyName(e.target.value)}
+                  required
                 />
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <Label htmlFor="movement-customer">Customer</Label>
-                <Input
-                  id="movement-customer"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                />
-              </div>
-            )}
+              )}
+            </div>
 
             <div className="space-y-2">
               <Label htmlFor="movement-destination">Destination</Label>
