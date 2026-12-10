@@ -73,6 +73,48 @@ export async function authenticateToken(req, res, next) {
   }
 }
 
+const hiddenFromUsers = new Set([
+  "suppliers",
+  "customers",
+  "customer_transactions",
+  "product_suppliers",
+]);
+
+function stripSupplierFields(value) {
+  if (Array.isArray(value)) return value.map(stripSupplierFields);
+  if (!value || typeof value !== "object") return value;
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => !/supplier/i.test(key))
+      .map(([key, item]) => [key, stripSupplierFields(item)])
+  );
+}
+
+// Regular users can use POS and view products, but cannot change data
+// or see supplier and customer information.
+export function restrictUserAccess(req, res, next) {
+  if (req.user?.role === "admin") return next();
+
+  const [resource] = req.path.split("/").filter(Boolean);
+  const isRead = req.method === "GET" || req.method === "HEAD";
+
+  if (resource === "pos") return next();
+
+  if (!isRead || hiddenFromUsers.has(resource)) {
+    return res.status(403).json({
+      message: "Administrator access required",
+    });
+  }
+
+  if (resource === "products") {
+    const json = res.json.bind(res);
+    res.json = (body) => json(stripSupplierFields(body));
+  }
+
+  next();
+}
+
 // Only administrators can access protected admin routes
 export function requireAdmin(req, res, next) {
   if (!req.user || req.user.role !== "admin") {

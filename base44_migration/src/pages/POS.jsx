@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { apiRequest } from "@/api/neonClient";
+import { useAuth } from "@/lib/AuthContext";
 
 const formatRupiah = (value) =>
   new Intl.NumberFormat("id-ID", {
@@ -100,6 +101,9 @@ function getSellableProducts(products) {
 
 
 export default function POS() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
 
@@ -508,16 +512,20 @@ export default function POS() {
               </span>
             </div>
 
-            <label className="mb-2 block text-sm font-medium text-slate-700">
-              Customer name
-            </label>
+            {isAdmin && (
+              <>
+                <label className="mb-2 block text-sm font-medium text-slate-700">
+                  Customer name
+                </label>
 
-            <input
-              value={customerName}
-              onChange={(event) => setCustomerName(event.target.value)}
-              className="mb-4 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
-              placeholder="Walk-in Customer"
-            />
+                <input
+                  value={customerName}
+                  onChange={(event) => setCustomerName(event.target.value)}
+                  className="mb-4 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
+                  placeholder="Walk-in Customer"
+                />
+              </>
+            )}
 
             {/* CART ITEMS */}
             <div className="mb-4 max-h-[340px] space-y-3 overflow-y-auto">

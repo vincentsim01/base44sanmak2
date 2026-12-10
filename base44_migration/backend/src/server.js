@@ -6,7 +6,7 @@ import pg from "pg";
 import { randomUUID } from "node:crypto";
 
 import authRoutes from "./routes/auth.js";
-import { authenticateToken, requireAdmin } from "./middleware/auth.js";
+import { authenticateToken, requireAdmin, restrictUserAccess } from "./middleware/auth.js";
 import posRoutes from "./routes/pos.js";
 
 import {
@@ -101,6 +101,7 @@ app.use("/api/auth", authRoutes);
 
 // Every API route below this point requires a valid JWT.
 app.use("/api", authenticateToken);
+app.use("/api", restrictUserAccess);
 
 // POS routes require authentication.
 app.use("/api/pos", posRoutes);
