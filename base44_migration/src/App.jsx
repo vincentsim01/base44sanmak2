@@ -8,11 +8,20 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
 
-// Import your existing pages
-import Dashboard from "@/pages/Dashboard";
-import Products from "@/pages/Products";
-import POS from "@/pages/POS";
-import Suppliers from "@/pages/Suppliers";
+import { pagesConfig } from "./pages.config";
+
+const { Pages, Layout, mainPage } = pagesConfig;
+const sharedPages = ["Products", "POS"];
+
+function PageRoute({ name, Page }) {
+  return (
+    <ProtectedRoute adminOnly={!sharedPages.includes(name)}>
+      <Layout currentPageName={name}>
+        <Page />
+      </Layout>
+    </ProtectedRoute>
+  );
+}
 
 function App() {
   const { isAuthenticated, isLoadingAuth } = useAuth();
@@ -24,6 +33,8 @@ function App() {
       </div>
     );
   }
+
+  const MainPage = Pages[mainPage];
 
   return (
     <Routes>
@@ -40,7 +51,9 @@ function App() {
         path="/register"
         element={
           <ProtectedRoute adminOnly>
-            <Register />
+            <Layout currentPageName="Register">
+              <Register />
+            </Layout>
           </ProtectedRoute>
         }
       />
@@ -50,37 +63,20 @@ function App() {
         path="/"
         element={
           <ProtectedRoute>
-            <Dashboard />
+            <Layout currentPageName={mainPage}>
+              <MainPage />
+            </Layout>
           </ProtectedRoute>
         }
       />
 
-      <Route
-        path="/products"
-        element={
-          <ProtectedRoute>
-            <Products />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/pos"
-        element={
-          <ProtectedRoute>
-            <POS />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/suppliers"
-        element={
-          <ProtectedRoute>
-            <Suppliers />
-          </ProtectedRoute>
-        }
-      />
+      {Object.entries(Pages).map(([name, Page]) => (
+        <Route
+          key={name}
+          path={`/${name}`}
+          element={<PageRoute name={name} Page={Page} />}
+        />
+      ))}
 
       {/* Unknown routes */}
       <Route
