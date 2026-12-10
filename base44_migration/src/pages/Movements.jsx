@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import MovementEditForm from "@/components/products/MovementEditForm";
+import { printMovementDocument } from "@/components/documents/MovementPrintDocument";
 import { exportToExcel } from "@/lib/excelExport";
 
 import {
@@ -58,6 +59,7 @@ import {
   Pencil,
   Trash2,
   Download,
+  Printer,
 } from "lucide-react";
 
 import { format } from "date-fns";
@@ -118,6 +120,7 @@ export default function Movements() {
 
   const [deleteError, setDeleteError] = useState("");
   const [exportError, setExportError] = useState("");
+  const [printError, setPrintError] = useState("");
 
   const currency = useCurrency();
   const queryClient = useQueryClient();
@@ -303,6 +306,7 @@ export default function Movements() {
       ? [
           {
             ...group,
+            allMovements: group.movements,
             movements: matchingMovements,
           },
         ]
@@ -345,6 +349,15 @@ export default function Movements() {
       );
     } catch (error) {
       setExportError(`Could not export movements: ${error.message}`);
+    }
+  };
+
+  const handlePrint = (selectedMovements, reference) => {
+    setPrintError("");
+    try {
+      printMovementDocument(selectedMovements, reference, currency.code);
+    } catch (error) {
+      setPrintError(`Could not print movements: ${error.message}`);
     }
   };
 
@@ -559,6 +572,7 @@ export default function Movements() {
       )}
       {amountError && <p role="alert" className="text-sm text-red-600">{amountError}</p>}
       {exportError && <p role="alert" className="text-sm text-red-600">{exportError}</p>}
+      {printError && <p role="alert" className="text-sm text-red-600">{printError}</p>}
       {amountMetric !== "all" && (
         <p className="text-sm text-gray-500">Amounts are in IDR, per movement. Movements without a value are excluded.</p>
       )}
@@ -665,7 +679,19 @@ export default function Movements() {
                         ))}
                       </td>
 
-                      <td colSpan={7} />
+                      <td colSpan={6} />
+                      <td className="p-4">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handlePrint(group.allMovements, group.reference)}
+                          aria-label={`Print all movements for reference ${group.reference}`}
+                        >
+                          <Printer className="mr-1 h-4 w-4" />
+                          Print reference
+                        </Button>
+                      </td>
 
                     </tr>
                   )}
@@ -841,6 +867,17 @@ export default function Movements() {
 
                         <td className="p-4">
                           <div className="flex gap-2">
+
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handlePrint([movement], movement.reference)}
+                              aria-label={`Print movement for ${movement.product_name || "product"}`}
+                            >
+                              <Printer className="mr-1 h-4 w-4" />
+                              Print
+                            </Button>
 
                             <Button
                               type="button"
