@@ -23,10 +23,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import MovementEditForm from "@/components/products/MovementEditForm";
+import { exportToExcel } from "@/lib/excelExport";
 
 import {
   formatPrice,
-  formatPriceFromStored,
   useCurrency,
 } from "@/lib/currency";
 
@@ -34,8 +34,14 @@ import { groupMovements } from "./movementGroups";
 import {
   getMovementValue,
   getMovementSpend,
+  getMovementUnitPrice,
   summarizeMovementValues,
 } from "./movementValue";
+import {
+  buildMovementExportRows,
+  movementPurposeLabels,
+  movementTypeLabels,
+} from "./movementExport";
 import {
   getAmountFilterError,
   getMovementDateRange,
@@ -50,6 +56,7 @@ import {
   RefreshCw,
   Pencil,
   Trash2,
+  Download,
 } from "lucide-react";
 
 import { format } from "date-fns";
@@ -62,42 +69,21 @@ const typeConfig = {
   inbound: {
     icon: ArrowDownLeft,
     color: "bg-emerald-100 text-emerald-700",
-    label: "Stock In",
+    label: movementTypeLabels.inbound,
   },
 
   outbound: {
     icon: ArrowUpRight,
     color: "bg-blue-100 text-blue-700",
-    label: "Stock Out",
+    label: movementTypeLabels.outbound,
   },
 
   adjustment: {
     icon: RefreshCw,
     color: "bg-amber-100 text-amber-700",
-    label: "Adjustment",
+    label: movementTypeLabels.adjustment,
   },
 };
-
-// ------------------------------------
-// PURPOSE LABELS
-// ------------------------------------
-
-const purposeLabels = {
-  sale: "Sale",
-  discard: "Discard",
-  return: "Return",
-  transfer: "Transfer",
-  other: "Other",
-};
-
-// ------------------------------------
-// PRICE VALIDATION
-// ------------------------------------
-
-const hasPrice = (value) =>
-  value != null &&
-  value !== "" &&
-  Number.isFinite(Number(value));
 
 // ------------------------------------
 // MAIN COMPONENT
@@ -118,6 +104,7 @@ export default function Movements() {
     useState(() => new Set());
 
   const [deleteError, setDeleteError] = useState("");
+  const [exportError, setExportError] = useState("");
 
   const currency = useCurrency();
   const queryClient = useQueryClient();
@@ -332,6 +319,18 @@ export default function Movements() {
     0
   );
 
+  const handleExport = () => {
+    setExportError("");
+    try {
+      exportToExcel(
+        [{ name: "Stock Movements", rows: buildMovementExportRows(filteredMovements) }],
+        `stock-movements-${format(new Date(), "yyyy-MM-dd")}.xls`
+      );
+    } catch (error) {
+      setExportError(`Could not export movements: ${error.message}`);
+    }
+  };
+
   // ------------------------------------
   // LOADING
   // ------------------------------------
@@ -365,14 +364,20 @@ export default function Movements() {
 
       {/* PAGE HEADER */}
 
-      <div>
-        <h1 className="text-2xl font-bold">
-          Stock Movements
-        </h1>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">
+            Stock Movements
+          </h1>
 
-        <p className="text-gray-500">
-          Track all incoming, outgoing, and adjusted stock.
-        </p>
+          <p className="text-gray-500">
+            Track all incoming, outgoing, and adjusted stock.
+          </p>
+        </div>
+        <Button type="button" variant="outline" onClick={handleExport} disabled={filteredMovements.length === 0}>
+          <Download className="mr-2 h-4 w-4" />
+          Export to Excel
+        </Button>
       </div>
 
       {/* SEARCH AND FILTER */}
@@ -503,6 +508,7 @@ export default function Movements() {
         <p role="alert" className="text-sm text-red-600">Select a valid {datePeriod}.</p>
       )}
       {amountError && <p role="alert" className="text-sm text-red-600">{amountError}</p>}
+      {exportError && <p role="alert" className="text-sm text-red-600">{exportError}</p>}
       {amountMetric !== "all" && (
         <p className="text-sm text-gray-500">Amounts are in IDR, per movement. Movements without a value are excluded.</p>
       )}
@@ -639,16 +645,7 @@ export default function Movements() {
                       null;
 
                     // Price
-                    const priceFields = movement.type === "inbound"
-                      ? ["unit_price", "purchase_price", "sale_price"]
-                      : ["sale_price", "unit_price", "purchase_price"];
-                    const priceField = priceFields.find((field) =>
-                      hasPrice(movement[field])
-                    );
-
-                    const price = priceField
-                      ? Number(movement[priceField])
-                      : NaN;
+                    const price = getMovementUnitPrice(movement);
 
                     // Spend
                     const spend = getMovementSpend(movement);
@@ -715,16 +712,8 @@ export default function Movements() {
                         {/* PRICE PER UNIT */}
 
                         <td className="p-4">
-                          {Number.isFinite(price)
-                            ? priceField === "unit_price" && movement.type === "inbound"
-                              ? formatPriceFromStored(
-                                  price,
-                                  currency.code
-                                )
-                              : formatPrice(
-                                  price,
-                                  currency.code
-                                )
+                          {price != null
+                            ? formatPrice(price, currency.code)
                             : ""}
                         </td>
 
@@ -750,7 +739,7 @@ export default function Movements() {
                         {/* PURPOSE */}
 
                         <td className="p-4">
-                          {purposeLabels[movement.purpose] ||
+                          {movementPurposeLabels[movement.purpose] ||
                             movement.purpose ||
                             "-"}
                         </td>

@@ -1,6 +1,20 @@
 
 import { convertFromStored } from "../lib/currency.js";
 
+export function getMovementUnitPrice(movement) {
+  const fields = movement.type === "inbound"
+    ? ["unit_price", "purchase_price", "sale_price"]
+    : ["sale_price", "unit_price", "purchase_price"];
+  const field = fields.find((key) =>
+    movement[key] != null && movement[key] !== "" && Number.isFinite(Number(movement[key]))
+  );
+  if (!field) return null;
+  const price = Number(movement[field]);
+  return field === "unit_price" && movement.type === "inbound"
+    ? convertFromStored(price, "IDR")
+    : price;
+}
+
 export function getMovementSpend(movement) {
   const usesStoredPrice =
     movement.type === "inbound" &&
