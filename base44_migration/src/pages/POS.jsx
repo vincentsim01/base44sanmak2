@@ -14,9 +14,7 @@ import {
   Palette,
 } from "lucide-react";
 
-const API_URL =
-  import.meta.env.VITE_API_URL ||
-  "https://base44sanmak2.onrender.com";
+import { apiRequest } from "@/api/neonClient";
 
 const formatRupiah = (value) =>
   new Intl.NumberFormat("id-ID", {
@@ -132,14 +130,7 @@ export default function POS() {
     setError("");
 
     try {
-      const response = await fetch(`${API_URL}/api/products`);
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          result.message || "Unable to load products."
-        );
-      }
+      const result = await apiRequest("/api/products");
 
       setProducts(getProductList(result));
     } catch (err) {
@@ -331,22 +322,10 @@ export default function POS() {
 
       console.log("POS checkout data:", checkoutData);
 
-      const response = await fetch(
-        `${API_URL}/api/pos/checkout`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(checkoutData),
-        }
-      );
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.message || "Checkout failed.");
-      }
+      const result = await apiRequest("/api/pos/checkout", {
+        method: "POST",
+        body: JSON.stringify(checkoutData),
+      });
 
       const receiptNumber =
         result.receipt_number ||
