@@ -30,7 +30,7 @@ import {
   useCurrency,
 } from "@/lib/currency";
 
-import { groupMovements } from "./movementGroups";
+import { getReferenceGroupDetails, groupMovements } from "./movementGroups";
 import {
   getMovementValue,
   getMovementSpend,
@@ -84,6 +84,17 @@ const typeConfig = {
     label: movementTypeLabels.adjustment,
   },
 };
+
+function ReferenceGroupDetails({ movements }) {
+  const { dates, suppliers, customers } = getReferenceGroupDetails(movements);
+  return (
+    <div className="mt-2 space-y-1 text-sm text-slate-600">
+      {dates.length > 0 && <p>Date: {dates.join(", ")}</p>}
+      {suppliers.length > 0 && <p>Supplier / Vendor: {suppliers.join(", ")}</p>}
+      {customers.length > 0 && <p>Customer: {customers.join(", ")}</p>}
+    </div>
+  );
+}
 
 // ------------------------------------
 // MAIN COMPONENT
@@ -594,6 +605,7 @@ export default function Movements() {
                             : "items"}
                           )
                         </button>
+                        <ReferenceGroupDetails movements={group.movements} />
                       </td>
 
                       <td className="p-4">
