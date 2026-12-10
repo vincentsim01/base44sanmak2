@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { db } from "@/api/neonClient";
+import { formatPrice, useCurrency } from "@/lib/currency";
 import { resolveMovementParty } from "./movementParty";
 
 import {
@@ -47,6 +48,7 @@ export default function StockMovementForm({
   const [destination, setDestination] = useState("");
   const [saving, setSaving] = useState(false);
   const queryClient = useQueryClient();
+  const currency = useCurrency();
   const isInbound = type === "inbound";
   const partyLabel = isInbound ? "supplier" : "customer";
   const partyKey = isInbound ? "suppliers" : "customers";
@@ -80,7 +82,7 @@ export default function StockMovementForm({
         color: "Default",
         sku: product.sku || "",
         quantity: Number(product.quantity) || 0,
-        unit_price: Number(product.unit_price) || 0,
+        unit_price: product.unit_price,
       },
     ];
   }, [product]);
@@ -122,6 +124,11 @@ export default function StockMovementForm({
   const currentStock = Number(
     selectedVariant?.quantity || 0
   );
+  const productPrice = selectedVariant?.unit_price;
+  const hasProductPrice =
+    productPrice != null &&
+    String(productPrice).trim() !== "" &&
+    Number.isFinite(Number(productPrice));
 
   // ------------------------------------
   // FORM VALIDATION
@@ -353,6 +360,12 @@ export default function StockMovementForm({
                   </p>
                 </div>
               </div>
+              <p className="mt-3 text-sm text-slate-500">
+                Product unit price (reference):{" "}
+                {hasProductPrice
+                  ? formatPrice(productPrice, currency.code)
+                  : "Not available"}
+              </p>
             </div>
           )}
 
