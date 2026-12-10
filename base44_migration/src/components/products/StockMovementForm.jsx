@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { db } from "@/api/neonClient";
 import { formatPrice, useCurrency } from "@/lib/currency";
 import { resolveMovementParty } from "./movementParty";
+import { useAuth } from "@/lib/AuthContext";
 
 import {
   Dialog,
@@ -50,13 +51,15 @@ export default function StockMovementForm({
   const queryClient = useQueryClient();
   const currency = useCurrency();
   const isInbound = type === "inbound";
+  const { user } = useAuth();
+  const showParty = user?.role === "admin";
   const partyLabel = isInbound ? "supplier" : "customer";
   const partyKey = isInbound ? "suppliers" : "customers";
   const partyEntity = isInbound ? db.entities.Supplier : db.entities.Customer;
   const partiesQuery = useQuery({
     queryKey: [partyKey],
     queryFn: () => partyEntity.list(),
-    enabled: open && !!product,
+    enabled: open && !!product && showParty,
   });
   const parties = partiesQuery.data || [];
 
@@ -187,10 +190,10 @@ export default function StockMovementForm({
     let createdParty = null;
 
     try {
-      const party = await resolveMovementParty(
+      const party = showParty ? await resolveMovementParty(
         partySelection, newPartyName, parties, partyEntity, partyLabel
-      );
-      if (partySelection === "new") {
+      ) : null;
+      if (showParty && partySelection === "new") {
         createdParty = party;
         queryClient.setQueryData([partyKey], (previous = []) => [
           ...previous,
@@ -433,6 +436,7 @@ export default function StockMovementForm({
               </div>
             )}
 
+            {showParty && (
             <div className="space-y-2">
               <Label htmlFor="movement-party">{isInbound ? "Supplier" : "Customer"}</Label>
               <select
@@ -467,7 +471,7 @@ export default function StockMovementForm({
                 />
               )}
             </div>
-
+            )}
             <div className="space-y-2">
               <Label htmlFor="movement-destination">Destination</Label>
               <Input

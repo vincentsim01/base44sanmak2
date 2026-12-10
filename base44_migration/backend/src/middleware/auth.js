@@ -101,6 +101,15 @@ export function restrictUserAccess(req, res, next) {
 
   if (resource === "pos") return next();
 
+  if (req.method === "POST" && resource === "stock_movements") {
+    req.body = Object.fromEntries(
+      Object.entries(req.body || {}).filter(
+        ([key]) => !/^(supplier|customer)_/.test(key)
+      )
+    );
+    return next();
+  }
+
   if (!isRead || hiddenFromUsers.has(resource)) {
     return res.status(403).json({
       message: "Administrator access required",

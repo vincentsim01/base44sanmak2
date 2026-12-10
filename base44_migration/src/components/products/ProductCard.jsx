@@ -108,24 +108,26 @@ export default function ProductCard({ product, onEdit, onStockIn, onStockOut, on
               <p className="text-xs text-slate-400 mt-0.5">1 unit = 1/2 dozen (6 pcs)</p>
             </div>
             
-            {isAdmin && (
-              <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                <Button size="sm" variant="outline" onClick={() => onStockIn(product)}>
-                  <ArrowDownLeft className="w-4 h-4 mr-1" />
-                  In
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => onStockOut(product)}>
-                  <ArrowUpRight className="w-4 h-4 mr-1" />
-                  Out
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => onEdit(product)}>
-                  <Edit className="w-4 h-4" />
-                </Button>
-                <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-600" onClick={() => onDelete(product)}>
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
-            )}
+            <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+              <Button size="sm" variant="outline" onClick={() => onStockIn(product)}>
+                <ArrowDownLeft className="w-4 h-4 mr-1" />
+                In
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => onStockOut(product)}>
+                <ArrowUpRight className="w-4 h-4 mr-1" />
+                Out
+              </Button>
+              {isAdmin && (
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => onEdit(product)}>
+                    <Edit className="w-4 h-4" />
+                  </Button>
+                  <Button size="sm" variant="ghost" className="text-red-400 hover:text-red-600" onClick={() => onDelete(product)}>
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>
