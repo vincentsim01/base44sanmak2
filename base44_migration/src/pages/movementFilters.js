@@ -24,6 +24,13 @@ export function getMovementDateRange(period, value, now = new Date()) {
   return { start, end: config[2](start, 1) };
 }
 
+export function getCustomMovementDateRange(startValue, endValue) {
+  const start = getMovementDateRange("date", startValue);
+  const end = getMovementDateRange("date", endValue);
+  if (!start || !end || start.start > end.start) return null;
+  return { start: start.start, end: end.end };
+}
+
 export function matchesMovementDate(movement, range) {
   if (!range) return false;
   if (!range.start) return true;

@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { getAmountFilterError, getMovementDateRange, matchesMovementAmount, matchesMovementDate } from "./movementFilters.js";
+import { getAmountFilterError, getCustomMovementDateRange, getMovementDateRange, matchesMovementAmount, matchesMovementDate } from "./movementFilters.js";
 import { getMovementSpend } from "./movementValue.js";
 
 const movementAt = (year, month, day, hour = 0) => ({
@@ -33,6 +33,21 @@ test("year to date includes today but excludes future days and invalid dates", (
   assert.equal(matchesMovementDate(movementAt(2026, 6, 11), range), false);
   assert.equal(matchesMovementDate({ created_date: "invalid" }, range), false);
   assert.equal(matchesMovementDate({}, getMovementDateRange("all", "")), true);
+});
+
+test("custom range includes both entire local dates and rejects invalid ranges", () => {
+  const range = getCustomMovementDateRange("2026-03-07", "2026-03-09");
+  assert.equal(matchesMovementDate(movementAt(2026, 3, 7), range), true);
+  assert.equal(matchesMovementDate(movementAt(2026, 3, 9, 23), range), true);
+  assert.equal(matchesMovementDate(movementAt(2026, 3, 6, 23), range), false);
+  assert.equal(matchesMovementDate(movementAt(2026, 3, 10), range), false);
+  const singleDay = getCustomMovementDateRange("2026-03-08", "2026-03-08");
+  assert.equal(matchesMovementDate(movementAt(2026, 3, 8, 23), singleDay), true);
+  assert.equal(matchesMovementDate(movementAt(2026, 3, 9), singleDay), false);
+  assert.equal(getCustomMovementDateRange("2026-03-09", "2026-03-07"), null);
+  assert.equal(getCustomMovementDateRange("", "2026-03-07"), null);
+  assert.equal(getCustomMovementDateRange("2026-03-07", "2026-02-30"), null);
+  assert.equal(matchesMovementDate(movementAt(2026, 3, 7), null), false);
 });
 
 test("amount filters use per-movement IDR values and exclude missing prices", () => {

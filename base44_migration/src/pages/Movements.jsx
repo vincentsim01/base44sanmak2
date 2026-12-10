@@ -44,6 +44,7 @@ import {
 } from "./movementExport";
 import {
   getAmountFilterError,
+  getCustomMovementDateRange,
   getMovementDateRange,
   matchesMovementAmount,
   matchesMovementDate,
@@ -105,6 +106,7 @@ export default function Movements() {
   const [typeFilter, setTypeFilter] = useState("all");
   const [datePeriod, setDatePeriod] = useState("all");
   const [dateValue, setDateValue] = useState("");
+  const [dateEndValue, setDateEndValue] = useState("");
   const [amountMetric, setAmountMetric] = useState("all");
   const [minAmount, setMinAmount] = useState("");
   const [maxAmount, setMaxAmount] = useState("");
@@ -214,7 +216,9 @@ export default function Movements() {
   // SEARCH AND FILTER
   // ------------------------------------
 
-  const dateRange = getMovementDateRange(datePeriod, dateValue);
+  const dateRange = datePeriod === "custom"
+    ? getCustomMovementDateRange(dateValue, dateEndValue)
+    : getMovementDateRange(datePeriod, dateValue);
   const amountError = amountMetric === "all" ? "" : getAmountFilterError(minAmount, maxAmount);
   const hasFilters = !!searchTerm || typeFilter !== "all" ||
     datePeriod !== "all" || amountMetric !== "all";
@@ -223,12 +227,14 @@ export default function Movements() {
     const now = new Date();
     const formats = {
       date: "yyyy-MM-dd",
+      custom: "yyyy-MM-dd",
       week: "RRRR-'W'II",
       month: "yyyy-MM",
       year: "yyyy",
     };
     setDatePeriod(period);
     setDateValue(formats[period] ? format(now, formats[period]) : "");
+    setDateEndValue(period === "custom" ? format(now, "yyyy-MM-dd") : "");
   };
 
   const filteredMovements = movements.filter(
@@ -448,6 +454,7 @@ export default function Movements() {
           >
             <option value="all">All dates</option>
             <option value="date">Date</option>
+            <option value="custom">Custom date range</option>
             <option value="week">Week (Monday–Sunday)</option>
             <option value="month">Month</option>
             <option value="ytd">Year to date</option>
@@ -469,6 +476,33 @@ export default function Movements() {
               onChange={(event) => setDateValue(event.target.value)}
             />
           </div>
+        )}
+
+        {datePeriod === "custom" && (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor="movement-start-date">Start date</Label>
+              <Input
+                id="movement-start-date"
+                type="date"
+                value={dateValue}
+                onChange={(event) => setDateValue(event.target.value)}
+                aria-invalid={!dateRange}
+                aria-describedby={!dateRange ? "movement-date-error" : undefined}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="movement-end-date">End date</Label>
+              <Input
+                id="movement-end-date"
+                type="date"
+                value={dateEndValue}
+                onChange={(event) => setDateEndValue(event.target.value)}
+                aria-invalid={!dateRange}
+                aria-describedby={!dateRange ? "movement-date-error" : undefined}
+              />
+            </div>
+          </>
         )}
 
         <div className="space-y-2">
@@ -506,6 +540,7 @@ export default function Movements() {
               setTypeFilter("all");
               setDatePeriod("all");
               setDateValue("");
+              setDateEndValue("");
               setAmountMetric("all");
               setMinAmount("");
               setMaxAmount("");
@@ -516,7 +551,11 @@ export default function Movements() {
         )}
       </div>
       {datePeriod !== "all" && !dateRange && (
-        <p role="alert" className="text-sm text-red-600">Select a valid {datePeriod}.</p>
+        <p id="movement-date-error" role="alert" className="text-sm text-red-600">
+          {datePeriod === "custom"
+            ? "Select valid start and end dates. The end date must not be before the start date."
+            : `Select a valid ${datePeriod}.`}
+        </p>
       )}
       {amountError && <p role="alert" className="text-sm text-red-600">{amountError}</p>}
       {exportError && <p role="alert" className="text-sm text-red-600">{exportError}</p>}
