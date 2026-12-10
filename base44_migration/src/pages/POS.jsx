@@ -16,6 +16,10 @@ import {
 
 import { apiRequest } from "@/api/neonClient";
 import { useAuth } from "@/lib/AuthContext";
+import WarehouseSelect, {
+  MAIN_WAREHOUSE_ID,
+  warehouseQuantity,
+} from "@/components/products/WarehouseSelect";
 
 const formatRupiah = (value) =>
   new Intl.NumberFormat("id-ID", {
@@ -35,7 +39,7 @@ function getProductList(response) {
 
 // Convert parent products into individual sellable color variants.
 
-function getSellableProducts(products) {
+function getSellableProducts(products, warehouseId) {
   return products.flatMap((product) => {
     const variants = Array.isArray(product.variants)
       ? product.variants
@@ -58,7 +62,8 @@ function getSellableProducts(products) {
         unit_price:
           Number(variant.unit_price ?? product.unit_price) || 0,
 
-        quantity: Number(variant.quantity) || 0,
+        quantity:
+          warehouseQuantity(variant, warehouseId),
 
         image_url:
           variant.image_url || product.image_url || "",
@@ -128,6 +133,15 @@ export default function POS() {
   // Selected product and color
   const [selectedProduct, setSelectedProduct] = useState(null);
 
+  // Sales are deducted from the main shop warehouse unless changed.
+  const [warehouseId, setWarehouseId] = useState(MAIN_WAREHOUSE_ID);
+
+  const changeWarehouse = (nextId) => {
+    if (nextId === warehouseId) return;
+    setWarehouseId(nextId);
+    setCart([]);
+  };
+
   // LOAD PRODUCTS
   const loadProducts = async () => {
     setLoadingProducts(true);
@@ -150,8 +164,8 @@ export default function POS() {
 
   // SELLABLE VARIANTS
   const sellableItems = useMemo(
-    () => getSellableProducts(products),
-    [products]
+    () => getSellableProducts(products, warehouseId),
+    [products, warehouseId]
   );
 
   // CATEGORIES
@@ -314,7 +328,7 @@ export default function POS() {
         payment_method: paymentMethod,
         amount_paid: paid,
         discount: discountValue,
-
+        warehouse_id: warehouseId,
         items: cart.map((item) => ({
           product_id: item.product_id,
           variant_id: item.variant_id,
@@ -510,6 +524,16 @@ export default function POS() {
               <span className="ml-auto rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-700">
                 {cart.reduce((sum, item) => sum + item.quantity, 0)} items
               </span>
+            </div>
+
+            <div className="mb-4">
+              <WarehouseSelect
+                id="pos-warehouse"
+                label="Warehouse"
+                value={warehouseId}
+                onChange={changeWarehouse}
+                disabled={checkingOut}
+              />
             </div>
 
             {isAdmin && (

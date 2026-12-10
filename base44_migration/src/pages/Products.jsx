@@ -26,6 +26,20 @@ import {
 import ProductCard from "../components/products/ProductCard";
 import ProductForm from "../components/products/ProductForm";
 import StockMovementForm from "../components/products/StockMovementForm";
+import { AddWarehouseButton, useWarehouses } from "../components/products/WarehouseSelect";
+
+function WarehouseBar() {
+  const { data: warehouses = [] } = useWarehouses();
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+      <span className="font-medium">Warehouses:</span>
+      {warehouses.map((w) => (
+        <span key={w.id} className="rounded-full border px-2 py-0.5 text-xs">{w.name}</span>
+      ))}
+      <AddWarehouseButton />
+    </div>
+  );
+}
 import CategoryManager from "../components/products/CategoryManager";
 import BulkEditBar from "../components/products/BulkEditBar";
 import BarcodeScannerModal from "../components/products/BarcodeScannerModal";
@@ -384,6 +398,10 @@ export default function Products() {
           )}
         </div>
 
+        {/* WAREHOUSES */}
+
+        <WarehouseBar />
+
         {/* SEARCH AND FILTER */}
 
         <div className="flex flex-col sm:flex-row gap-4 mb-6">
@@ -425,7 +443,9 @@ export default function Products() {
                 All Categories
               </SelectItem>
 
-              {productCategories.map((c) => (
+              {productCategories
+                .filter((c, i, all) => all.findIndex((x) => x.value === c.value) === i)
+                .map((c) => (
                 <SelectItem
                   key={c.value}
                   value={c.value}

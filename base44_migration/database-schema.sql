@@ -184,7 +184,9 @@ create table if not exists stock_movements (
   notes          text,
   created_date   timestamptz not null default now(),
   updated_date   timestamptz not null default now(),
-  created_by_id  text
+  created_by_id  text,
+  warehouse_id   text,
+  warehouse_name text
 );
 
 create index if not exists stock_movements_product_idx  on stock_movements (product_id);

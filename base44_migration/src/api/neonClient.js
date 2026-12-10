@@ -274,6 +274,7 @@ export const db = {
     StockMovement,
 
     Supplier: createEntity("suppliers"),
+    Warehouse: createEntity("warehouses"),
     Customer: createEntity("customers"),
 
     SupplierCategory: createEntity("supplier_categories"),

@@ -5,6 +5,10 @@ import { db } from "@/api/neonClient";
 import { formatPrice, useCurrency } from "@/lib/currency";
 import { resolveMovementParty } from "./movementParty";
 import { useAuth } from "@/lib/AuthContext";
+import WarehouseSelect, {
+  MAIN_WAREHOUSE_ID,
+  warehouseQuantity,
+} from "./WarehouseSelect";
 
 import {
   Dialog,
@@ -47,6 +51,7 @@ export default function StockMovementForm({
   const [partySelection, setPartySelection] = useState("none");
   const [newPartyName, setNewPartyName] = useState("");
   const [destination, setDestination] = useState("");
+  const [warehouseId, setWarehouseId] = useState(MAIN_WAREHOUSE_ID);
   const [saving, setSaving] = useState(false);
   const queryClient = useQueryClient();
   const currency = useCurrency();
@@ -110,6 +115,7 @@ export default function StockMovementForm({
     setPartySelection("none");
     setNewPartyName("");
     setDestination("");
+    setWarehouseId(MAIN_WAREHOUSE_ID);
   }, [open, product, variants]);
 
   // ------------------------------------
@@ -124,9 +130,10 @@ export default function StockMovementForm({
     return variantId === selectedVariantId;
   });
 
-  const currentStock = Number(
-    selectedVariant?.quantity || 0
-  );
+  const currentStock = selectedVariant?.id
+    ? warehouseQuantity(selectedVariant, warehouseId)
+    : Number(selectedVariant?.quantity || 0);
+  const totalStock = Number(selectedVariant?.quantity || 0);
   const productPrice = selectedVariant?.unit_price;
   const hasProductPrice =
     productPrice != null &&
@@ -230,6 +237,7 @@ export default function StockMovementForm({
           ? { supplier_id: party?.id || null, supplier_name: party?.name || null }
           : { customer_id: party?.id || null, customer_name: party?.name || null }),
         destination: destination.trim() || null,
+        ...(selectedVariant.id && { warehouse_id: warehouseId }),
       };
 
       await onSave(movementData);
@@ -338,6 +346,19 @@ export default function StockMovementForm({
             </Select>
           </div>
 
+          {/* WAREHOUSE */}
+
+          {selectedVariant?.id && (
+            <WarehouseSelect
+              id="movement-warehouse"
+              label={isInbound ? "Receiving warehouse" : "Source warehouse"}
+              value={warehouseId}
+              onChange={setWarehouseId}
+              variant={selectedVariant}
+              disabled={saving}
+            />
+          )}
+
           {/* CURRENT STOCK */}
 
           {selectedVariant && (
@@ -355,12 +376,17 @@ export default function StockMovementForm({
 
                 <div className="text-right">
                   <p className="text-sm text-slate-500">
-                    Available Stock
+                    {selectedVariant?.id ? "Stock in Warehouse" : "Available Stock"}
                   </p>
 
                   <p className="text-xl font-bold">
                     {currentStock} units
                   </p>
+                  {selectedVariant?.id && (
+                    <p className="text-xs text-slate-500">
+                      Total across warehouses: {totalStock}
+                    </p>
+                  )}
                 </div>
               </div>
               <p className="mt-3 text-sm text-slate-500">

@@ -93,6 +93,20 @@ export default function ProductCard({ product, onEdit, onStockIn, onStockOut, on
             )}
           </div>
 
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {Object.values(
+              (product.variants || []).flatMap((v) => v.warehouse_stock || []).reduce((acc, row) => {
+                acc[row.warehouse_id] ??= { name: row.warehouse_name, quantity: 0 };
+                acc[row.warehouse_id].quantity += Number(row.quantity || 0);
+                return acc;
+              }, {})
+            ).map((row) => (
+              <Badge key={row.name} variant="outline" className="text-xs">
+                {row.name}: {row.quantity}
+              </Badge>
+            ))}
+          </div>
+
           <div className="mt-4 flex items-center justify-between">
             <div>
               <p className={cn(
