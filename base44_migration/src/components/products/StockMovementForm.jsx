@@ -37,6 +37,10 @@ export default function StockMovementForm({
   const [selectedVariantId, setSelectedVariantId] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [notes, setNotes] = useState("");
+  const [price, setPrice] = useState("");
+  const [purpose, setPurpose] = useState("");
+  const [customerName, setCustomerName] = useState("");
+  const [destination, setDestination] = useState("");
   const [saving, setSaving] = useState(false);
 
   // ------------------------------------
@@ -81,6 +85,10 @@ export default function StockMovementForm({
 
     setQuantity(1);
     setNotes("");
+    setPrice("");
+    setPurpose("");
+    setCustomerName("");
+    setDestination("");
   }, [open, product, variants]);
 
   // ------------------------------------
@@ -112,9 +120,14 @@ export default function StockMovementForm({
     Number(quantity) <= 0 ||
     (!isInbound && Number(quantity) > maxOutbound);
 
+  const isInvalidPrice =
+    price !== "" &&
+    (!Number.isFinite(Number(price)) || Number(price) < 0);
+
   const canSave =
     !!selectedVariant &&
     !isInvalidQuantity &&
+    !isInvalidPrice &&
     !saving;
 
   // ------------------------------------
@@ -135,6 +148,11 @@ export default function StockMovementForm({
           ? "Please enter a valid quantity."
           : `You only have ${currentStock} units available.`
       );
+      return;
+    }
+
+    if (isInvalidPrice) {
+      alert("Please enter a valid non-negative price.");
       return;
     }
 
@@ -160,6 +178,12 @@ export default function StockMovementForm({
         quantity: Number(quantity),
 
         notes: notes.trim(),
+        ...(price !== "" && {
+          [isInbound ? "unit_price" : "sale_price"]: Number(price),
+        }),
+        purpose: purpose || null,
+        customer_name: customerName.trim() || null,
+        destination: destination.trim() || null,
       };
 
       await onSave(movementData);
@@ -317,6 +341,62 @@ export default function StockMovementForm({
                 Maximum available quantity: {currentStock}
               </p>
             )}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="movement-price">
+                {isInbound ? "Supplier price per unit (CNY)" : "Sale price per unit (IDR)"}
+              </Label>
+              <Input
+                id="movement-price"
+                type="number"
+                min="0"
+                step="any"
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+              />
+            </div>
+
+            {!isInbound && (
+              <div className="space-y-2">
+                <Label htmlFor="movement-purpose">Purpose</Label>
+                <select
+                  id="movement-purpose"
+                  className="w-full h-10 rounded-md border bg-background px-3 text-sm"
+                  value={purpose}
+                  onChange={(e) => setPurpose(e.target.value)}
+                >
+                  <option value="">None</option>
+                  <option value="sale">Sale</option>
+                  <option value="discard">Discard</option>
+                  <option value="return">Return</option>
+                  <option value="transfer">Transfer</option>
+                  <option value="other">Other</option>
+                </select>
+                <p className="text-xs text-slate-500">
+                  Sold totals are calculated for sales only.
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <Label htmlFor="movement-customer">Customer</Label>
+              <Input
+                id="movement-customer"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="movement-destination">Destination</Label>
+              <Input
+                id="movement-destination"
+                value={destination}
+                onChange={(e) => setDestination(e.target.value)}
+              />
+            </div>
           </div>
 
           {/* MOVEMENT PREVIEW */}

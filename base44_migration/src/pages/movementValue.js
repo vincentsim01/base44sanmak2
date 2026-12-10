@@ -2,26 +2,35 @@
 import { convertFromStored } from "../lib/currency.js";
 
 export function getMovementValue(movement) {
-  if (movement.type === "inbound") {
-    const price =
-      movement.unit_price ??
-      movement.purchase_price;
+  const quantity =
+    movement.quantity == null || movement.quantity === ""
+      ? null
+      : Number(movement.quantity);
 
-    const quantity = Math.abs(Number(movement.quantity) || 0);
+  if (movement.type === "inbound") {
+    const hasUnitPrice =
+      movement.unit_price != null && movement.unit_price !== "";
+    const price = hasUnitPrice
+      ? movement.unit_price
+      : movement.purchase_price;
 
     if (
       price == null ||
       price === "" ||
-      !Number.isFinite(Number(price))
+      !Number.isFinite(Number(price)) ||
+      quantity == null ||
+      !Number.isFinite(quantity)
     ) {
       return { kind: "received", amount: null };
     }
 
-    const amount = quantity * Number(price);
+    const amount = Math.abs(quantity) * Number(price);
 
     return {
       kind: "received",
-      amount: convertFromStored(amount, "IDR"),
+      amount: hasUnitPrice
+        ? convertFromStored(amount, "IDR")
+        : amount,
     };
   }
 
@@ -30,22 +39,23 @@ export function getMovementValue(movement) {
     movement.purpose === "sale"
   ) {
     const price =
-      movement.sale_price ??
-      movement.unit_price;
-
-    const quantity = Math.abs(Number(movement.quantity) || 0);
+      movement.sale_price != null && movement.sale_price !== ""
+        ? movement.sale_price
+        : movement.unit_price;
 
     if (
       price == null ||
       price === "" ||
-      !Number.isFinite(Number(price))
+      !Number.isFinite(Number(price)) ||
+      quantity == null ||
+      !Number.isFinite(quantity)
     ) {
       return { kind: "sold", amount: null };
     }
 
     return {
       kind: "sold",
-      amount: quantity * Number(price),
+      amount: Math.abs(quantity) * Number(price),
     };
   }
 

@@ -300,7 +300,7 @@ export default function Movements() {
   const totalSpend = filteredMovements.reduce(
     (total, movement) => {
       const unitCost =
-        movement.type === "inbound"
+        movement.type === "inbound" && hasPrice(movement.unit_price)
           ? movement.unit_price
           : movement.purchase_price;
 
@@ -314,7 +314,7 @@ export default function Movements() {
 
       return (
         total +
-        (movement.type === "inbound"
+        (movement.type === "inbound" && hasPrice(movement.unit_price)
           ? convertFromStored(movementSpend, "IDR")
           : movementSpend)
       );
@@ -499,18 +499,13 @@ export default function Movements() {
                           summarizeMovementValues(
                             group.movements
                           )
-                        ).map(([kind, total]) => (
+                        ).filter(([, total]) => total.priced).map(([kind, total]) => (
                           <div key={kind}>
                             {kind === "received"
                               ? "Received"
                               : "Sold"}
                             :{" "}
-                            {total.priced
-                              ? formatPrice(
-                                  total.amount,
-                                  currency.code
-                                )
-                              : "-"}
+                            {formatPrice(total.amount, currency.code)}
                             {total.missing > 0 &&
                               ` (${total.missing} unavailable)`}
                           </div>
@@ -548,19 +543,12 @@ export default function Movements() {
                       null;
 
                     // Price
-                    const priceField = hasPrice(
-                      movement.sale_price
-                    )
-                      ? "sale_price"
-                      : hasPrice(
-                            movement.purchase_price
-                          )
-                        ? "purchase_price"
-                        : hasPrice(
-                              movement.unit_price
-                            )
-                          ? "unit_price"
-                          : null;
+                    const priceFields = movement.type === "inbound"
+                      ? ["unit_price", "purchase_price", "sale_price"]
+                      : ["sale_price", "unit_price", "purchase_price"];
+                    const priceField = priceFields.find((field) =>
+                      hasPrice(movement[field])
+                    );
 
                     const price = priceField
                       ? Number(movement[priceField])
@@ -568,7 +556,7 @@ export default function Movements() {
 
                     // Spend
                     const spendField =
-                      movement.type === "inbound"
+                      movement.type === "inbound" && hasPrice(movement.unit_price)
                         ? "unit_price"
                         : "purchase_price";
 
@@ -644,7 +632,7 @@ export default function Movements() {
 
                         <td className="p-4">
                           {Number.isFinite(price)
-                            ? priceField === "unit_price"
+                            ? priceField === "unit_price" && movement.type === "inbound"
                               ? formatPriceFromStored(
                                   price,
                                   currency.code
@@ -653,15 +641,15 @@ export default function Movements() {
                                   price,
                                   currency.code
                                 )
-                            : "-"}
+                            : ""}
                         </td>
 
                         {/* TOTAL SPEND */}
 
                         <td className="p-4">
                           {spend == null
-                            ? "-"
-                            : movement.type === "inbound"
+                            ? ""
+                            : spendField === "unit_price"
                               ? formatPriceFromStored(
                                   spend,
                                   currency.code
@@ -680,7 +668,7 @@ export default function Movements() {
                                 value.amount,
                                 currency.code
                               )
-                            : "-"}
+                            : ""}
                         </td>
 
                         {/* PURPOSE */}
@@ -700,13 +688,13 @@ export default function Movements() {
                         {/* CUSTOMER */}
 
                         <td className="p-4">
-                          {movement.customer_name || "-"}
+                          {movement.customer_name || ""}
                         </td>
 
                         {/* DESTINATION */}
 
                         <td className="p-4">
-{movement.destination || movement.customer_name || "-"}
+                          {movement.destination || ""}
                         </td>
 
                         {/* REFERENCE */}
