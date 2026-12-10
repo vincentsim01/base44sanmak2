@@ -706,14 +706,7 @@ export default function Movements() {
                         {/* DESTINATION */}
 
                         <td className="p-4">
-                          {movement.destination ? (
-                            <span className="flex items-center gap-1">
-                              <MapPin className="h-3 w-3" />
-                              {movement.destination}
-                            </span>
-                          ) : (
-                            "-"
-                          )}
+{movement.destination || movement.customer_name || "-"}
                         </td>
 
                         {/* REFERENCE */}

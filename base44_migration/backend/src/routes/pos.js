@@ -439,46 +439,54 @@ router.post("/checkout", async (req, res) => {
     }
 
     // Record stock movements, including variant_id.
-    for (const item of saleItems) {
-      await client.query(
-        `INSERT INTO stock_movements (
-           id,
-           product_id,
-           variant_id,
-           product_name,
-           type,
-           quantity,
-           reference,
-           customer_id,
-           customer_name,
-           purpose,
-           sale_price,
-           notes,
-           created_date,
-           updated_date,
-           created_by_id
-         )
-         VALUES (
-           $1, $2, $3, $4, 'outbound', $5, $6, $7, $8,
-           'sale', $9, $10, NOW(), NOW(), $11
-         )`,
-        [
-          randomUUID(),
-          item.product_id,
-          item.variant_id,
-          item.product_name,
-          -item.quantity,
-          receiptNumber,
-          customer_id,
-          customer_name,
-          item.unit_price,
-          item.variant_id !== null
-            ? `POS Sale - ${item.color} - ${receiptNumber}`
-            : `POS Sale - ${receiptNumber}`,
-          created_by_id,
-        ]
-      );
-    }
+    
+// Record stock movements, including variant_id.
+for (const item of saleItems) {
+  await client.query(
+    `INSERT INTO stock_movements (
+       id,
+       product_id,
+       variant_id,
+       product_name,
+       type,
+       quantity,
+       reference,
+       customer_id,
+       customer_name,
+       unit_price,
+       purpose,
+       destination,
+       sale_price,
+       notes,
+       created_date,
+       updated_date,
+       created_by_id
+     )
+     VALUES (
+       $1, $2, $3, $4, 'outbound', $5, $6,
+       $7, $8, $9, 'sale', $10, $11, $12,
+       NOW(), NOW(), $13
+     )`,
+    [
+      randomUUID(),
+      item.product_id,
+      item.variant_id,
+      item.product_name,
+      -item.quantity,
+      receiptNumber,
+      customer_id,
+      customer_name,
+      item.unit_price,
+      customer_name,
+      item.unit_price,
+      item.variant_id !== null
+        ? `POS Sale - ${item.color} - ${receiptNumber}`
+        : `POS Sale - ${receiptNumber}`,
+      created_by_id,
+    ]
+  );
+}
+
 
     await client.query("COMMIT");
 
