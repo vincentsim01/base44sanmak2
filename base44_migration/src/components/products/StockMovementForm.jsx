@@ -40,6 +40,7 @@ export default function StockMovementForm({
   const [price, setPrice] = useState("");
   const [purpose, setPurpose] = useState("");
   const [customerName, setCustomerName] = useState("");
+  const [supplierName, setSupplierName] = useState("");
   const [destination, setDestination] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -88,6 +89,7 @@ export default function StockMovementForm({
     setPrice("");
     setPurpose("");
     setCustomerName("");
+    setSupplierName("");
     setDestination("");
   }, [open, product, variants]);
 
@@ -179,10 +181,12 @@ export default function StockMovementForm({
 
         notes: notes.trim(),
         ...(price !== "" && {
-          [isInbound ? "unit_price" : "sale_price"]: Number(price),
+          [isInbound ? "purchase_price" : "sale_price"]: Number(price),
         }),
         purpose: purpose || null,
-        customer_name: customerName.trim() || null,
+        ...(isInbound
+          ? { supplier_name: supplierName.trim() || null }
+          : { customer_name: customerName.trim() || null }),
         destination: destination.trim() || null,
       };
 
@@ -346,7 +350,7 @@ export default function StockMovementForm({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="movement-price">
-                {isInbound ? "Supplier price per unit (CNY)" : "Sale price per unit (IDR)"}
+                {isInbound ? "Supplier price per unit (IDR)" : "Sale price per unit (IDR)"}
               </Label>
               <Input
                 id="movement-price"
@@ -380,14 +384,25 @@ export default function StockMovementForm({
               </div>
             )}
 
-            <div className="space-y-2">
-              <Label htmlFor="movement-customer">Customer</Label>
-              <Input
-                id="movement-customer"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-              />
-            </div>
+            {isInbound ? (
+              <div className="space-y-2">
+                <Label htmlFor="movement-supplier">Supplier</Label>
+                <Input
+                  id="movement-supplier"
+                  value={supplierName}
+                  onChange={(e) => setSupplierName(e.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label htmlFor="movement-customer">Customer</Label>
+                <Input
+                  id="movement-customer"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                />
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="movement-destination">Destination</Label>
