@@ -8,6 +8,14 @@ import { randomUUID } from "node:crypto";
 import authRoutes from "./routes/auth.js";
 import { authenticateToken, requireAdmin, restrictUserAccess } from "./middleware/auth.js";
 import posRoutes from "./routes/pos.js";
+import {
+  changeWarehouseStock,
+  ensureWarehouseSchema,
+  reconcileProductInventory,
+  reconcileVariantInventory,
+  resolveWarehouse,
+  warehouseStockJson,
+} from "./warehouseStock.js";
 
 import {
   deleteStockMovement,
@@ -154,6 +162,12 @@ const TABLES = {
     "customer_id", "customer_name", "unit_price", "purpose",
     "destination", "sale_price", "purchase_price", "profit",
     "notes", "created_date", "updated_date", "created_by_id",
+    "warehouse_id", "warehouse_name",
+  ],
+
+  warehouses: [
+    "id", "name", "address", "description", "is_active",
+    "created_date", "updated_date",
   ],
 
   product_categories: [
@@ -211,7 +225,8 @@ app.get("/api/products", async (req, res) => {
               'image_url', pv.image_url,
               'status', pv.status,
               'created_date', pv.created_date,
-              'updated_date', pv.updated_date
+              'updated_date', pv.updated_date,
+              'warehouse_stock', ${warehouseStockJson}
             )
             ORDER BY pv.color
           ) FILTER (WHERE pv.id IS NOT NULL),
@@ -271,7 +286,8 @@ app.get("/api/products/:id", async (req, res) => {
                 'image_url', pv.image_url,
                 'status', pv.status,
                 'created_date', pv.created_date,
-                'updated_date', pv.updated_date
+                'updated_date', pv.updated_date,
+                'warehouse_stock', ${warehouseStockJson}
               )
               ORDER BY pv.color
             ) FILTER (WHERE pv.id IS NOT NULL),
@@ -412,6 +428,8 @@ app.post("/api/products", async (req, res) => {
       createdProduct = updatedProduct.rows[0];
     }
 
+    await reconcileProductInventory(client, productId);
+
     await client.query("COMMIT");
 
     res.status(201).json({
@@ -475,6 +493,8 @@ app.post("/api/products/:id/variants", async (req, res) => {
       `,
       values
     );
+
+    await reconcileProductInventory(pool, req.params.id);
 
     res.status(201).json(result.rows[0]);
   } catch (error) {
@@ -652,6 +672,7 @@ app.post("/api/:table", async (req, res) => {
         purchase_price,
         profit,
         notes,
+        warehouse_id,
       } = req.body;
 
       if (!product_id) {
@@ -680,8 +701,11 @@ app.post("/api/:table", async (req, res) => {
       let variant = null;
       let previousQuantity;
       let newQuantity;
+      let warehouse = null;
 
       if (variant_id) {
+        warehouse = await resolveWarehouse(client, warehouse_id);
+
         const variantResult = await client.query(
           `
             SELECT
@@ -731,6 +755,13 @@ app.post("/api/:table", async (req, res) => {
             message: `Insufficient variant stock. Available: ${previousQuantity}`,
           });
         }
+
+        await changeWarehouseStock(client, {
+          productId: product_id,
+          variantId: variant_id,
+          warehouse,
+          delta: signedQuantity,
+        });
 
         await client.query(
           `
@@ -820,11 +851,11 @@ app.post("/api/:table", async (req, res) => {
             reference, supplier_id, supplier_name, customer_id,
             customer_name, unit_price, purpose, destination, sale_price,
             purchase_price, profit, notes, created_date, updated_date,
-            created_by_id
+            created_by_id, warehouse_id, warehouse_name
           )
           VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-            $12, $13, $14, $15, $16, $17, $18, NOW(), NOW(), $19
+            $12, $13, $14, $15, $16, $17, $18, NOW(), NOW(), $19, $20, $21
           )
           RETURNING *
         `,
@@ -848,6 +879,8 @@ app.post("/api/:table", async (req, res) => {
           profit ?? null,
           notes || null,
           req.user.id,
+          warehouse?.id || null,
+          warehouse?.name || null,
         ]
       );
 
@@ -864,8 +897,8 @@ app.post("/api/:table", async (req, res) => {
     } catch (error) {
       await client.query("ROLLBACK");
       console.error("Stock movement error:", error);
-      return res.status(500).json({
-        message: "Could not record stock movement",
+      return res.status(error.status || 500).json({
+        message: error.status ? error.message : "Could not record stock movement",
         error: error.message,
       });
     } finally {
@@ -885,11 +918,16 @@ app.post("/api/:table", async (req, res) => {
       data.created_by_id = req.user.id;
     }
 
-    if (table === "suppliers" || table === "products") {
+    if (table === "suppliers" || table === "products" || table === "warehouses") {
       if (!data.name || !String(data.name).trim()) {
         return res.status(400).json({ message: "Name is required" });
       }
       data.name = String(data.name).trim();
+    }
+
+    if (table === "warehouses") {
+      data.id = `warehouse-${randomUUID()}`;
+      data.is_active = true;
     }
 
     if (Object.keys(data).length === 0) {
@@ -908,6 +946,9 @@ app.post("/api/:table", async (req, res) => {
     const result = await pool.query(sql, values);
     res.status(201).json(result.rows[0]);
   } catch (error) {
+    if (table === "warehouses" && error.code === "23505") {
+      return res.status(409).json({ message: "A warehouse with this name already exists" });
+    }
     console.error(`POST /api/${table}:`, error);
     res.status(500).json({
       message: "Could not create record",
@@ -956,6 +997,8 @@ app.patch("/api/product-variants/:id", async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).json({ message: "Variant not found" });
     }
+
+    await reconcileVariantInventory(pool, result.rows[0].id);
 
     res.json(result.rows[0]);
   } catch (error) {
@@ -1125,6 +1168,8 @@ app.put("/api/products/:id", async (req, res) => {
       );
     }
 
+    await reconcileProductInventory(client, req.params.id);
+
     const updatedResult = await client.query(
       `
         SELECT
@@ -1143,7 +1188,8 @@ app.put("/api/products/:id", async (req, res) => {
                 'image_url', pv.image_url,
                 'status', pv.status,
                 'created_date', pv.created_date,
-                'updated_date', pv.updated_date
+                'updated_date', pv.updated_date,
+                'warehouse_stock', ${warehouseStockJson}
               )
               ORDER BY pv.color
             ) FILTER (WHERE pv.id IS NOT NULL),
@@ -1373,6 +1419,10 @@ app.use((error, req, res, next) => {
 // --------------------------------------
 // START SERVER
 // --------------------------------------
+
+ensureWarehouseSchema(pool)
+  .then(() => console.log("Warehouse tables ready"))
+  .catch((error) => console.error("Warehouse setup failed:", error));
 
 app.listen(PORT, () => {
   console.log(`StockFlow API running on port ${PORT}`);

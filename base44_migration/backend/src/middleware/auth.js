@@ -101,6 +101,8 @@ export function restrictUserAccess(req, res, next) {
 
   if (resource === "pos") return next();
 
+  if (req.method === "POST" && resource === "warehouses") return next();
+
   if (req.method === "POST" && resource === "stock_movements") {
     req.body = Object.fromEntries(
       Object.entries(req.body || {}).filter(

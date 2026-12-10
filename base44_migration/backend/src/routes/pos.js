@@ -1,6 +1,7 @@
 
 import express from "express";
 import { randomUUID } from "node:crypto";
+import { changeWarehouseStock, resolveWarehouse } from "../warehouseStock.js";
 
 const router = express.Router();
 
@@ -31,6 +32,7 @@ router.post("/checkout", async (req, res) => {
     discount = 0,
     notes = null,
     created_by_id = null,
+    warehouse_id = null,
   } = req.body || {};
 
   if (!Array.isArray(items) || items.length === 0) {
@@ -400,8 +402,18 @@ router.post("/checkout", async (req, res) => {
     }
 
     // Deduct stock from the correct table.
+    let warehouse = null;
+
     for (const item of saleItems) {
       if (item.variant_id !== null) {
+        warehouse ??= await resolveWarehouse(client, warehouse_id);
+        await changeWarehouseStock(client, {
+          productId: item.product_id,
+          variantId: item.variant_id,
+          warehouse,
+          delta: -item.quantity,
+        });
+
         await client.query(
           `UPDATE product_variants
            SET
@@ -460,12 +472,14 @@ for (const item of saleItems) {
        notes,
        created_date,
        updated_date,
-       created_by_id
+       created_by_id,
+       warehouse_id,
+       warehouse_name
      )
      VALUES (
        $1, $2, $3, $4, 'outbound', $5, $6,
        $7, $8, $9, 'sale', $10, $11, $12,
-       NOW(), NOW(), $13
+       NOW(), NOW(), $13, $14, $15
      )`,
     [
       randomUUID(),
@@ -483,6 +497,8 @@ for (const item of saleItems) {
         ? `POS Sale - ${item.color} - ${receiptNumber}`
         : `POS Sale - ${receiptNumber}`,
       created_by_id,
+      item.variant_id !== null ? warehouse.id : null,
+      item.variant_id !== null ? warehouse.name : null,
     ]
   );
 }
