@@ -24,7 +24,12 @@ function MovementDocument({ movements, reference, currencyCode, logoUrl }) {
         <tbody>
           {rows.map((row, index) => (
             <tr key={row.id || index}>
-              <td>{row.product}{row.variant && <div>{row.variant}</div>}{row.sku && <div>SKU: {row.sku}</div>}</td>
+              <td>
+                <div className="item">
+                  {row.image && <img className="photo" src={row.image} alt="" />}
+                  <div>{row.product}{row.variant && <div>{row.variant}</div>}{row.sku && <div>SKU: {row.sku}</div>}</div>
+                </div>
+              </td>
               <td>
                 {row.type}
                 {row.party && <div>{row.partyLabel}: {row.party}</div>}
@@ -67,6 +72,8 @@ const printStyles = `
   th, td { padding: 10px 8px; border-bottom: 1px solid #cbd5e1; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
   th { border-bottom: 2px solid #172033; }
   .number { text-align: right; white-space: nowrap; }
+  .item { display: flex; align-items: center; gap: 10px; }
+  .photo { width: 48px; height: 48px; object-fit: cover; border: 1px solid #cbd5e1; border-radius: 4px; }
   .totals { text-align: right; margin-top: 20px; }
   .note { margin-top: 22px; color: #475569; font-size: 12px; }
   .print-actions { margin-top: 24px; }

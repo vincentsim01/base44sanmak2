@@ -1,5 +1,5 @@
 
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   useMutation,
   useQuery,
@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import MovementEditForm from "@/components/products/MovementEditForm";
+import { buildProductImageLookup, getMovementImage } from "@/components/products/productImages";
 import { printMovementDocument } from "@/components/documents/MovementPrintDocument";
 import { exportToExcel } from "@/lib/excelExport";
 
@@ -219,6 +220,12 @@ export default function Movements() {
   // SEARCH AND FILTER
   // ------------------------------------
 
+  const { data: products = [] } = useQuery({
+    queryKey: ["products"],
+    queryFn: () => db.entities.Product.list(),
+  });
+  const imageLookup = useMemo(() => buildProductImageLookup(products), [products]);
+
   const dateRange = datePeriod === "custom"
     ? getCustomMovementDateRange(dateValue, dateEndValue)
     : getMovementDateRange(datePeriod, dateValue);
@@ -355,7 +362,14 @@ export default function Movements() {
   const handlePrint = (selectedMovements, reference) => {
     setPrintError("");
     try {
-      printMovementDocument(selectedMovements, reference, currency.code);
+      printMovementDocument(
+        selectedMovements.map((movement) => ({
+          ...movement,
+          image_url: getMovementImage(movement, imageLookup),
+        })),
+        reference,
+        currency.code
+      );
     } catch (error) {
       setPrintError(`Could not print movements: ${error.message}`);
     }
@@ -740,10 +754,19 @@ export default function Movements() {
                         {/* PRODUCT */}
 
                         <td className="p-4">
-                          <p className="font-medium">
-                            {movement.product_name ||
-                              "Unknown product"}
-                          </p>
+                          <div className="flex items-center gap-3">
+                            {getMovementImage(movement, imageLookup) && (
+                              <img
+                                src={getMovementImage(movement, imageLookup)}
+                                alt=""
+                                className="w-10 h-10 rounded border object-cover shrink-0"
+                              />
+                            )}
+                            <p className="font-medium">
+                              {movement.product_name ||
+                                "Unknown product"}
+                            </p>
+                          </div>
                         </td>
 
                         {/* VARIANT */}

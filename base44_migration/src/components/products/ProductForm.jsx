@@ -29,6 +29,7 @@ import {
   Layers,
 } from "lucide-react";
 
+import { readProductPhoto } from "./readProductPhoto";
 import { useQuery } from "@tanstack/react-query";
 import { db } from "@/api/neonClient";
 import { useCurrency } from "@/lib/currency";
@@ -77,6 +78,7 @@ export default function ProductForm({
   );
 
   const [saving, setSaving] = useState(false);
+  const [photoError, setPhotoError] = useState("");
 
   // ------------------------------------
   // LOAD CATEGORIES
@@ -654,11 +656,60 @@ export default function ProductForm({
 
                   <div className="sm:col-span-2">
                     <Label>
-                      Variant Image URL
+                      Product Photo (optional)
                     </Label>
 
+                    <div className="flex items-center gap-3 mb-2">
+                      {variant.image_url && (
+                        <img
+                          src={variant.image_url}
+                          alt="Product preview"
+                          className="w-16 h-16 rounded-md border object-cover"
+                        />
+                      )}
+
+                      <Input
+                        type="file"
+                        accept="image/*"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          setPhotoError("");
+                          try {
+                            updateVariant(
+                              index,
+                              "image_url",
+                              await readProductPhoto(file)
+                            );
+                          } catch (error) {
+                            setPhotoError(error.message);
+                          }
+                        }}
+                      />
+
+                      {variant.image_url && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            updateVariant(index, "image_url", "")
+                          }
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </div>
+
+                    {photoError && (
+                      <p className="text-sm text-red-600 mb-2" role="alert">
+                        {photoError}
+                      </p>
+                    )}
+
                     <Input
-                      value={variant.image_url}
+                      value={variant.image_url?.startsWith("data:") ? "" : variant.image_url}
                       onChange={(e) =>
                         updateVariant(
                           index,
@@ -666,7 +717,7 @@ export default function ProductForm({
                           e.target.value
                         )
                       }
-                      placeholder="https://..."
+                      placeholder="Or paste an image URL (https://...)"
                     />
                   </div>
 

@@ -26,6 +26,7 @@ export function buildMovementPrintData(movements) {
       product: movement.product_name || "Unknown product",
       variant: movement.variant_color || movement.color || "",
       sku: movement.variant_sku || "",
+      image: movement.image_url || "",
       type,
       party: movement.type === "in" ? movement.supplier_name || "" : movement.type === "out" ? movement.customer_name || "" : "",
       partyLabel: movement.type === "in" ? "Supplier" : movement.type === "out" ? "Customer" : "",
