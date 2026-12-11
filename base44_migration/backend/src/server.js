@@ -1079,106 +1079,128 @@ app.put("/api/products/:id", async (req, res) => {
       );
     }
 
-    if (Array.isArray(variants)) {
-      for (const variant of variants) {
-        if (
-          !variant ||
-          !String(variant.sku || "").trim() ||
-          !String(variant.color || "").trim()
-        ) {
-          throw new Error("Every variant must have a color and SKU");
-        }
 
-        const variantData = filterFields("product_variants", variant, [
-          "id",
-          "product_id",
-          "created_date",
-          "updated_date",
-        ]);
+for (const variant of variants) {
+  if (
+    !variant ||
+    !String(variant.sku || "").trim() ||
+    !String(variant.color || "").trim()
+  ) {
+    throw new Error("Every variant must have a color and SKU");
+  }
 
-        variantData.sku = String(variantData.sku).trim();
-        variantData.color = String(variantData.color).trim();
+  const variantData = filterFields("product_variants", variant, [
+    "id",
+    "product_id",
+    "created_date",
+    "updated_date",
+  ]);
 
-        if (variant.warehouse_changes !== undefined && (!variant.id || variant.quantity !== undefined)) {
-          const error = new Error("Warehouse changes require an existing variant without a total quantity");
-          error.status = 400;
-          throw error;
-        }
+  variantData.sku = String(variantData.sku).trim();
+  variantData.color = String(variantData.color).trim();
 
-        if (variant.id) {
-          const columns = Object.keys(variantData);
-          const setSQL = columns
-            .map((column, i) => `"${column}" = $${i + 1}`)
-            .join(", ");
+  if (variant.id) {
+    // Update existing variant information first.
+    const columns = Object.keys(variantData);
+    const setSQL = columns
+      .map((column, i) => `"${column}" = $${i + 1}`)
+      .join(", ");
 
-          const values = Object.values(variantData);
-          values.push(variant.id, req.params.id);
+    const values = Object.values(variantData);
+    values.push(variant.id, req.params.id);
 
-          const result = await client.query(
-            `
-              UPDATE product_variants
-              SET ${setSQL}, updated_date = NOW()
-              WHERE id = $${values.length - 1}
-                AND product_id = $${values.length}
-              RETURNING *
-            `,
-            values
-          );
+    const result = await client.query(
+      `
+        UPDATE product_variants
+        SET ${setSQL}, updated_date = NOW()
+        WHERE id = $${values.length - 1}
+          AND product_id = $${values.length}
+        RETURNING *
+      `,
+      values
+    );
 
-          if (result.rows.length === 0) {
-            throw new Error(
-              `Variant ${variant.id} was not found in this product`
-            );
-          }
-          if (variant.warehouse_changes !== undefined) {
-            await updateWarehouseQuantities(client, req.params.id, variant.id, variant.warehouse_changes);
-          }
-        } else {
-          const insertData = {
-            product_id: req.params.id,
-            ...variantData,
-          };
-
-          const columns = Object.keys(insertData);
-          const values = Object.values(insertData);
-          const placeholders = values.map((_, i) => `$${i + 1}`);
-
-          await client.query(
-            `
-              INSERT INTO product_variants (${columns.map((c) => `"${c}"`).join(", ")})
-              VALUES (${placeholders.join(", ")})
-            `,
-            values
-          );
-        }
-      }
-
-      const totalResult = await client.query(
-        `
-          SELECT COALESCE(SUM(quantity), 0)::int AS total
-          FROM product_variants
-          WHERE product_id = $1
-        `,
-        [req.params.id]
-      );
-
-      const totalQuantity = Number(totalResult.rows[0].total || 0);
-
-      await client.query(
-        `
-          UPDATE products
-          SET quantity = $1, status = $2, updated_date = NOW()
-          WHERE id = $3
-        `,
-        [
-          totalQuantity,
-          totalQuantity <= 0 ? "out_of_stock" : "active",
-          req.params.id,
-        ]
+    if (result.rows.length === 0) {
+      throw new Error(
+        `Variant ${variant.id} was not found in this product`
       );
     }
 
-    await reconcileProductInventory(client, req.params.id);
+    // IMPORTANT: Update warehouse quantities ONLY ONCE.
+if (variant.warehouse_changes !== undefined) {
+  console.log("WAREHOUSE UPDATE REQUEST:", {
+    productId: req.params.id,
+    variantId: variant.id,
+    userId: req.user?.id,
+    changes: variant.warehouse_changes,
+  });
+
+  await updateWarehouseQuantities(
+    client,
+    req.params.id,
+    variant.id,
+    variant.warehouse_changes,
+    req.user.id
+  );
+
+  console.log("WAREHOUSE UPDATE SUCCESS");
+}
+  } else {
+    // Insert new variant.
+    const insertData = {
+      product_id: req.params.id,
+      ...variantData,
+    };
+
+    const columns = Object.keys(insertData);
+    const values = Object.values(insertData);
+    const placeholders = values.map((_, i) => `$${i + 1}`);
+
+    await client.query(
+      `
+        INSERT INTO product_variants (${columns.map((c) => `"${c}"`).join(", ")})
+        VALUES (${placeholders.join(", ")})
+      `,
+      values
+    );
+  }
+}
+
+
+
+await reconcileProductInventory(client, req.params.id);
+
+// Recalculate total product quantity from all variants.
+const totalResult = await client.query(
+  `
+  SELECT COALESCE(SUM(quantity), 0)::int AS total
+  FROM product_variants
+  WHERE product_id = $1
+  `,
+  [req.params.id]
+);
+
+const totalQuantity = Number(totalResult.rows[0].total || 0);
+
+await client.query(
+  `
+  UPDATE products
+  SET
+    quantity = $1,
+    status = CASE
+      WHEN status IN ('active', 'out_of_stock')
+        THEN CASE
+          WHEN $1 <= 0 THEN 'out_of_stock'
+          ELSE 'active'
+        END
+      ELSE status
+    END,
+    updated_date = NOW()
+  WHERE id = $2
+  `,
+  [totalQuantity, req.params.id]
+);
+
 
     const updatedResult = await client.query(
       `
@@ -1245,8 +1267,25 @@ app.patch("/api/:table/:id", async (req, res) => {
     try {
       client = await pool.connect();
 
-      const movement = await updateStockMovement(client, id, req.body);
-      return res.json(movement);
+const existingMovement = await client.query(
+  "SELECT type FROM stock_movements WHERE id = $1",
+  [id]
+);
+
+if (!existingMovement.rows.length) {
+  return res.status(404).json({
+    message: "Stock movement not found",
+  });
+}
+
+if (existingMovement.rows[0].type === "adjustment") {
+  return res.status(409).json({
+    message: "Product adjustment records cannot be edited. Change the quantity through Edit Product instead.",
+  });
+}
+
+const movement = await updateStockMovement(client, id, req.body);
+return res.json(movement);
     } catch (error) {
       if (!error.status) {
         console.error("Stock movement update error:", error);
@@ -1316,7 +1355,24 @@ app.delete(
     try {
       client = await pool.connect();
 
-      const record = await deleteStockMovement(client, req.params.id);
+const existingMovement = await client.query(
+  "SELECT type FROM stock_movements WHERE id = $1",
+  [req.params.id]
+);
+
+if (!existingMovement.rows.length) {
+  return res.status(404).json({
+    message: "Stock movement not found",
+  });
+}
+
+if (existingMovement.rows[0].type === "adjustment") {
+  return res.status(409).json({
+    message: "Product adjustment records cannot be reversed here. Change the quantity through Edit Product instead.",
+  });
+}
+
+const record = await deleteStockMovement(client, req.params.id);
 
       return res.json({
         message: "Stock movement deleted and stock reversed",

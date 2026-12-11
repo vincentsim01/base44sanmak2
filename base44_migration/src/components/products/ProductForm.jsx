@@ -91,6 +91,18 @@ export default function ProductForm({
     queryFn: () => db.entities.ProductCategory.list(),
   });
 
+  // Remove duplicate categories using their value
+const uniqueCategories = [
+  ...new Map(
+    categories
+      .filter((category) => category?.value)
+      .map((category) => [
+        String(category.value).trim().toLowerCase(),
+        category,
+      ])
+  ).values(),
+];
+
   // ------------------------------------
   // LOAD PRODUCT INTO FORM
   // ------------------------------------
@@ -439,7 +451,7 @@ export default function ProductForm({
                   </SelectTrigger>
 
                   <SelectContent>
-                    {categories.map((category) => (
+                    {uniqueCategories.map((category) => (
                       <SelectItem
                         key={category.value}
                         value={category.value}
@@ -632,7 +644,7 @@ export default function ProductForm({
                     <div className="sm:col-span-2 space-y-2">
                       <p className="text-sm font-medium">Quantity by warehouse</p>
                       <p className="text-xs text-slate-500">
-                        Adjusting these quantities does not create stock movements.
+                        Each quantity change is recorded as an Adjustment in Stock Movement history.
                       </p>
                       {!Array.isArray(variant.warehouse_stock) ? (
                         <p role="alert" className="text-sm text-red-600">

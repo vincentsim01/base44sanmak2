@@ -31,6 +31,7 @@ The first account registered becomes the administrator; later registrations are 
 For local development only, set `ENABLE_AUTH_BYPASS=true` in `backend/.env` to let the temporary frontend admin access API data without signing in. The bypass is disabled whenever `NODE_ENV=production`; never expose the API while it is enabled.
 
 For deployment, set Vercel's `VITE_API_URL` to `https://base44sanmak2.onrender.com` and redeploy the frontend. Set Render's `FRONTEND_ORIGIN` to `https://base44sanmak2.vercel.app` (no trailing slash) and redeploy the API. The frontend build uses `VITE_API_URL` at build time.
+Set the Vercel project root to `base44_migration`; its `vercel.json` routes direct page requests to the React app.
 
 ## Notes / remaining integrations
 - Base44 SDK, Base44 Vite plugin, Base44 app configuration, and Base44 authentication have been removed.
