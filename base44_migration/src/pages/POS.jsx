@@ -16,17 +16,17 @@ import {
 
 import { apiRequest } from "@/api/neonClient";
 import { useAuth } from "@/lib/AuthContext";
+import { formatRupiah, printPosReceipt, validateReceipt } from "@/components/documents/PosReceipt";
 import WarehouseSelect, {
-  MAIN_WAREHOUSE_ID,
+  useWarehouses,
   warehouseQuantity,
 } from "@/components/products/WarehouseSelect";
 
-const formatRupiah = (value) =>
-  new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(Number(value) || 0);
+export function getDefaultPosWarehouse(warehouses) {
+  const active = warehouses.filter((warehouse) => warehouse.is_active !== false);
+  const findByName = (name) => active.find((warehouse) => warehouse.name?.trim().toLowerCase() === name);
+  return findByName("front shop")?.id || findByName("main warehouse")?.id || "";
+}
 
 // Supports API responses containing products and nested variants.
 function getProductList(response) {
@@ -120,6 +120,8 @@ export default function POS() {
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [lastReceipt, setLastReceipt] = useState(/** @type {import("@/components/documents/PosReceipt").PosSale | null} */ (null));
+  const [receiptError, setReceiptError] = useState("");
 
   const [customerName, setCustomerName] =
     useState("Walk-in Customer");
@@ -133,8 +135,18 @@ export default function POS() {
   // Selected product and color
   const [selectedProduct, setSelectedProduct] = useState(null);
 
-  // Sales are deducted from the main shop warehouse unless changed.
-  const [warehouseId, setWarehouseId] = useState(MAIN_WAREHOUSE_ID);
+  const [warehouseId, setWarehouseId] = useState("");
+  const warehousesQuery = useWarehouses();
+  const warehouseReady = warehousesQuery.isSuccess && (warehousesQuery.data || []).some(
+    (warehouse) => warehouse.id === warehouseId && warehouse.is_active !== false
+  );
+
+  useEffect(() => {
+    if (warehousesQuery.isSuccess) {
+      const defaultId = getDefaultPosWarehouse(warehousesQuery.data);
+      setWarehouseId((current) => current || defaultId);
+    }
+  }, [warehousesQuery.data, warehousesQuery.isSuccess]);
 
   const changeWarehouse = (nextId) => {
     if (nextId === warehouseId) return;
@@ -222,6 +234,11 @@ export default function POS() {
     setError("");
     setSuccess("");
 
+    if (!warehouseReady) {
+      setError("Select an available warehouse before adding products.");
+      return;
+    }
+
     if (item.quantity <= 0) {
       setError(`${item.name} (${item.color}) is out of stock.`);
       return;
@@ -305,6 +322,11 @@ export default function POS() {
     setError("");
     setSuccess("");
 
+    if (!warehouseReady) {
+      setError("Select an available warehouse before completing the sale.");
+      return;
+    }
+
     if (cart.length === 0) {
       setError("Please add at least one product.");
       return;
@@ -344,6 +366,16 @@ export default function POS() {
         method: "POST",
         body: JSON.stringify(checkoutData),
       });
+
+      setReceiptError("");
+      try {
+        validateReceipt(result.sale);
+        setLastReceipt(result.sale);
+      } catch (receiptIssue) {
+        setLastReceipt(null);
+        const message = receiptIssue instanceof Error ? receiptIssue.message : "Unknown receipt error.";
+        setReceiptError(`Payment succeeded, but the receipt is unavailable: ${message}`);
+      }
 
       const receiptNumber =
         result.receipt_number ||
@@ -407,6 +439,31 @@ export default function POS() {
           </div>
         )}
 
+        {receiptError && (
+          <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {receiptError}
+          </div>
+        )}
+
+        {lastReceipt && (
+          <div className="mb-4">
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  printPosReceipt(lastReceipt, isAdmin);
+                  setReceiptError("");
+                } catch (err) {
+                  setReceiptError(err instanceof Error ? err.message : "Could not open the receipt.");
+                }
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50"
+            >
+              Print last receipt ({lastReceipt.receipt_number})
+            </button>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_420px]">
 
           {/* PRODUCTS */}
@@ -465,7 +522,7 @@ export default function POS() {
                     <button
                       key={item.cart_key}
                       onClick={() => setSelectedProduct(item)}
-                      disabled={outOfStock}
+                      disabled={outOfStock || !warehouseReady}
                       className="overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition hover:border-blue-400 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <div className="flex h-28 items-center justify-center bg-slate-100">
@@ -534,6 +591,11 @@ export default function POS() {
                 onChange={changeWarehouse}
                 disabled={checkingOut}
               />
+              {warehousesQuery.isSuccess && !warehouseReady && (
+                <p role="alert" className="mt-2 text-sm text-red-600">
+                  Select an available warehouse before starting a sale.
+                </p>
+              )}
             </div>
 
             {isAdmin && (
@@ -694,7 +756,7 @@ export default function POS() {
 
               <button
                 onClick={handleCheckout}
-                disabled={checkingOut || cart.length === 0}
+                disabled={checkingOut || !warehouseReady || cart.length === 0}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 py-3.5 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
                 {checkingOut ? (

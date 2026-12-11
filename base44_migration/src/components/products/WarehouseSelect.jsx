@@ -100,6 +100,10 @@ export default function WarehouseSelect({ id, value, onChange, disabled, variant
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled || warehousesQuery.isLoading}
       >
+        {!value && <option value="" disabled>Select a warehouse</option>}
+        {value && warehousesQuery.isSuccess && !warehouses.some((warehouse) => warehouse.id === value) && (
+          <option value={value} disabled>Selected warehouse unavailable</option>
+        )}
         {warehouses.map((warehouse) => (
           <option key={warehouse.id} value={warehouse.id}>
             {warehouse.name}
