@@ -275,211 +275,44 @@ export async function changeWarehouseStock(
 // }
 
 
-export async function updateWarehouseQuantities(
-  client,
-  productId,
-  variantId,
-  changes,
-  userId
-) {
-  if (!Array.isArray(changes)) {
-    throw fail("Invalid warehouse changes");
-  }
 
-  if (!userId) {
-    throw fail("User authentication required", 401);
-  }
+await client.query(
+  `
+  INSERT INTO stock_movements (
+    id,
+    product_id,
+    variant_id,
+    product_name,
+    type,
+    quantity,
+    reference,
+    notes,
+    created_by_id,
+    warehouse_id,
+    warehouse_name,
+    created_date
+  )
+  VALUES (
+    $1, $2, $3, $4,
+    'adjustment',
+    $5, $6, $7, $8, $9, $10,
+    NOW()
+  )
+  `,
+  [
+    randomUUID(),
+    productId,
+    variantId,
+    variant.product_name,
+    difference,
+    "PRODUCT EDIT",
+    `Warehouse stock adjusted from ${currentQuantity} to ${newQuantity}. Variant color: ${variant.color || "N/A"}. SKU: ${variant.sku || "N/A"}.`,
+    userId,
+    warehouseId,
+    warehouse.name,
+  ]
+);
 
-  const variantResult = await client.query(
-    `
-    SELECT
-      p.name AS product_name,
-      pv.sku,
-      pv.color
-    FROM products p
-    JOIN product_variants pv ON pv.product_id = p.id
-    WHERE p.id = $1 AND pv.id = $2
-    `,
-    [productId, variantId]
-  );
-
-  if (!variantResult.rows.length) {
-    throw fail("Product variant not found", 404);
-  }
-
-  const variant = variantResult.rows[0];
-  const seenWarehouses = new Set();
-
-  for (const change of changes) {
-    const warehouseId = String(change.warehouse_id || "").trim();
-    const quantity = Number(change.quantity);
-    const previousQuantity = Number(change.previous_quantity);
-
-    if (!warehouseId) {
-      throw fail("Warehouse ID is required");
-    }
-
-    if (
-      !Number.isInteger(quantity) ||
-      quantity < 0 ||
-      quantity > 2147483647
-    ) {
-      throw fail("Warehouse quantity must be a valid non-negative integer");
-    }
-
-    if (
-      !Number.isInteger(previousQuantity) ||
-      previousQuantity < 0 ||
-      previousQuantity > 2147483647
-    ) {
-      throw fail("Previous warehouse quantity is invalid");
-    }
-
-    if (seenWarehouses.has(warehouseId)) {
-      throw fail("Duplicate warehouse in adjustment");
-    }
-
-    seenWarehouses.add(warehouseId);
-  }
-
-  for (const change of changes) {
-    const warehouseId = String(change.warehouse_id).trim();
-    const newQuantity = Number(change.quantity);
-    const previousQuantity = Number(change.previous_quantity);
-
-    const warehouseResult = await client.query(
-      `
-      SELECT id, name, is_active
-      FROM warehouses
-      WHERE id = $1
-      `,
-      [warehouseId]
-    );
-
-    const warehouse = warehouseResult.rows[0];
-
-    if (!warehouse) {
-      throw fail("Warehouse not found", 404);
-    }
-
-    if (!warehouse.is_active) {
-      throw fail(
-        `${warehouse.name} is inactive and cannot receive adjustments`
-      );
-    }
-
-    const inventoryResult = await client.query(
-      `
-      SELECT quantity
-      FROM product_inventory
-      WHERE variant_id = $1
-        AND warehouse_id = $2
-      FOR UPDATE
-      `,
-      [variantId, warehouseId]
-    );
-
-    const currentQuantity = inventoryResult.rows.length
-      ? Number(inventoryResult.rows[0].quantity)
-      : 0;
-
-    if (currentQuantity !== previousQuantity) {
-      throw fail(
-        `Stock in ${warehouse.name} has changed. Please reload the product and try again.`,
-        409
-      );
-    }
-
-    const difference = newQuantity - currentQuantity;
-
-    await client.query(
-      `
-      INSERT INTO product_inventory (
-        id,
-        product_id,
-        variant_id,
-        warehouse_id,
-        quantity,
-        created_date,
-        updated_date
-      )
-      VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
-      ON CONFLICT (variant_id, warehouse_id)
-      DO UPDATE SET
-        quantity = EXCLUDED.quantity,
-        updated_date = NOW()
-      `,
-      [
-        randomUUID(),
-        productId,
-        variantId,
-        warehouseId,
-        newQuantity,
-      ]
-    );
-
-    if (difference !== 0) {
-      await client.query(
-        `
-        INSERT INTO stock_movements (
-          id,
-          product_id,
-          variant_id,
-          product_name,
-          sku,
-          type,
-          quantity,
-          reference,
-          notes,
-          created_by_id,
-          warehouse_id,
-          warehouse_name,
-          created_date
-        )
-        VALUES (
-          $1, $2, $3, $4, $5,
-          'adjustment',
-          $6,
-          'PRODUCT EDIT',
-          $7,
-          $8,
-          $9,
-          $10,
-          NOW()
-        )
-        `,
-        [
-          randomUUID(),
-          productId,
-          variantId,
-          variant.product_name,
-          variant.sku,
-          difference,
-          `Warehouse stock adjusted from ${currentQuantity} to ${newQuantity}. Variant color: ${variant.color || "N/A"}.`,
-          userId,
-          warehouseId,
-          warehouse.name,
-        ]
-      );
-    }
-  }
-
-  await client.query(
-    `
-    UPDATE product_variants
-    SET
-      quantity = (
-        SELECT COALESCE(SUM(quantity), 0)
-        FROM product_inventory
-        WHERE variant_id = $1
-      ),
-      updated_date = NOW()
-    WHERE id = $1
-      AND product_id = $2
-    `,
-    [variantId, productId]
-  );
-}
 
 
 // Makes warehouse totals match the variant quantity.
