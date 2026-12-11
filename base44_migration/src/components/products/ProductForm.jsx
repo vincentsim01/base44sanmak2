@@ -33,7 +33,12 @@ import { readProductPhoto } from "./readProductPhoto";
 import { useQuery } from "@tanstack/react-query";
 import { db } from "@/api/neonClient";
 import { useCurrency } from "@/lib/currency";
-import { useWarehouses, warehouseQuantity } from "./WarehouseSelect";
+
+import {
+  useWarehouses,
+  warehouseQuantity,
+  AddWarehouseButton,
+} from "./WarehouseSelect";
 
 // ------------------------------------
 // DEFAULT VARIANT
@@ -49,6 +54,7 @@ const createEmptyVariant = () => ({
   supplier: "",
   image_url: "",
   status: "active",
+  warehouse_edits: {},
 });
 
 // ------------------------------------
@@ -62,7 +68,6 @@ const createEmptyProduct = () => ({
   min_stock_level: 10,
   status: "active",
   is_favourite: false,
-
   variants: [createEmptyVariant()],
 });
 
@@ -80,7 +85,9 @@ export default function ProductForm({
 
   const [saving, setSaving] = useState(false);
   const [photoError, setPhotoError] = useState("");
-  const warehousesQuery = useWarehouses(open && !!product);
+
+  // Load warehouses for new and existing products.
+  const warehousesQuery = useWarehouses(open);
 
   // ------------------------------------
   // LOAD CATEGORIES
@@ -91,17 +98,16 @@ export default function ProductForm({
     queryFn: () => db.entities.ProductCategory.list(),
   });
 
-  // Remove duplicate categories using their value
-const uniqueCategories = [
-  ...new Map(
-    categories
-      .filter((category) => category?.value)
-      .map((category) => [
-        String(category.value).trim().toLowerCase(),
-        category,
-      ])
-  ).values(),
-];
+  const uniqueCategories = [
+    ...new Map(
+      categories
+        .filter((category) => category?.value)
+        .map((category) => [
+          String(category.value).trim().toLowerCase(),
+          category,
+        ])
+    ).values(),
+  ];
 
   // ------------------------------------
   // LOAD PRODUCT INTO FORM
@@ -115,8 +121,6 @@ const uniqueCategories = [
         ? product.variants
         : [];
 
-      // Support existing products that have not yet
-      // been migrated to the variants structure.
       if (variants.length === 0) {
         variants = [
           {
@@ -125,8 +129,7 @@ const uniqueCategories = [
             sku: product.sku || "",
             quantity: product.quantity || 0,
             unit_price: product.unit_price || 0,
-            warehouse_location:
-              product.warehouse_location || "",
+            warehouse_location: product.warehouse_location || "",
             supplier: product.supplier || "",
             image_url: product.image_url || "",
             status: product.status || "active",
@@ -138,8 +141,7 @@ const uniqueCategories = [
         name: product.name || "",
         brand: product.brand || "",
         category: product.category || "other",
-        min_stock_level:
-          product.min_stock_level ?? 10,
+        min_stock_level: product.min_stock_level ?? 10,
         status: product.status || "active",
         is_favourite: product.is_favourite || false,
 
@@ -149,8 +151,7 @@ const uniqueCategories = [
           sku: variant.sku || "",
           quantity: Number(variant.quantity) || 0,
           unit_price: Number(variant.unit_price) || 0,
-          warehouse_location:
-            variant.warehouse_location || "",
+          warehouse_location: variant.warehouse_location || "",
           supplier: variant.supplier || "",
           image_url: variant.image_url || "",
           status: variant.status || "active",
@@ -164,7 +165,7 @@ const uniqueCategories = [
   }, [product, open]);
 
   // ------------------------------------
-  // UPDATE COMMON PRODUCT INFORMATION
+  // UPDATE PRODUCT FIELD
   // ------------------------------------
 
   const updateField = (field, value) => {
@@ -184,23 +185,63 @@ const uniqueCategories = [
 
       variants: prev.variants.map((variant, i) =>
         i === index
+          ? { ...variant, [field]: value }
+          : variant
+      ),
+    }));
+  };
+
+  // ------------------------------------
+  // UPDATE WAREHOUSE QUANTITY
+  // ------------------------------------
+
+  const updateWarehouseQuantity = (
+    index,
+    warehouseId,
+    value
+  ) => {
+    setFormData((prev) => ({
+      ...prev,
+
+      variants: prev.variants.map((variant, i) =>
+        i === index
           ? {
               ...variant,
-              [field]: value,
+              warehouse_edits: {
+                ...variant.warehouse_edits,
+                [warehouseId]: value,
+              },
             }
           : variant
       ),
     }));
   };
 
-  const updateWarehouseQuantity = (index, warehouseId, value) => {
-    setFormData((prev) => ({
-      ...prev,
-      variants: prev.variants.map((variant, i) => i === index ? {
-        ...variant,
-        warehouse_edits: { ...variant.warehouse_edits, [warehouseId]: value },
-      } : variant),
-    }));
+  // ------------------------------------
+  // GET VARIANT TOTAL
+  // ------------------------------------
+
+  const getVariantTotal = (variant) => {
+    if (!variant.id) {
+      return Object.values(
+        variant.warehouse_edits || {}
+      ).reduce(
+        (sum, value) => sum + (Number(value) || 0),
+        0
+      );
+    }
+
+    const adjustment = Object.entries(
+      variant.warehouse_edits || {}
+    ).reduce(
+      (sum, [warehouseId, value]) =>
+        sum +
+        (Number(value) || 0) -
+        warehouseQuantity(variant, warehouseId),
+      0
+    );
+
+    return (Number(variant.quantity) || 0) + adjustment;
   };
 
   // ------------------------------------
@@ -240,11 +281,8 @@ const uniqueCategories = [
   // ------------------------------------
 
   const totalQuantity = formData.variants.reduce(
-    (total, variant) => total + (Number(variant.quantity) || 0) +
-      Object.entries(variant.warehouse_edits || {}).reduce(
-        (sum, [warehouseId, value]) => sum +
-          (Number(value) || 0) - warehouseQuantity(variant, warehouseId), 0
-      ),
+    (total, variant) =>
+      total + getVariantTotal(variant),
     0
   );
 
@@ -255,9 +293,27 @@ const uniqueCategories = [
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // Validate variants
     if (formData.variants.length === 0) {
       alert("Please add at least one product variant.");
+      return;
+    }
+
+    if (warehousesQuery.isLoading) {
+      alert("Please wait until warehouses finish loading.");
+      return;
+    }
+
+    if (warehousesQuery.isError) {
+      alert("Could not load warehouses. Please retry.");
+      return;
+    }
+
+    const activeWarehouses = (
+      warehousesQuery.data || []
+    ).filter((warehouse) => warehouse.is_active !== false);
+
+    if (activeWarehouses.length === 0) {
+      alert("Please create an active warehouse first.");
       return;
     }
 
@@ -274,16 +330,33 @@ const uniqueCategories = [
         return;
       }
 
-      for (const value of Object.values(variant.warehouse_edits || {})) {
+      const quantities = activeWarehouses.map((warehouse) => {
+        const value = variant.warehouse_edits?.[warehouse.id];
+
+        return value === undefined
+          ? variant.id
+            ? warehouseQuantity(variant, warehouse.id)
+            : 0
+          : value;
+      });
+
+      for (const value of quantities) {
         const quantity = Number(value);
-        if (value === "" || !Number.isInteger(quantity) || quantity < 0 || quantity > 2147483647) {
-          alert(`Enter a valid non-negative whole number for variant ${i + 1}.`);
+
+        if (
+          value === "" ||
+          !Number.isInteger(quantity) ||
+          quantity < 0 ||
+          quantity > 2147483647
+        ) {
+          alert(
+            `Enter a valid non-negative whole number for variant ${i + 1}.`
+          );
           return;
         }
       }
     }
 
-    // Check duplicate SKUs within this product
     const skus = formData.variants.map((variant) =>
       variant.sku.trim().toLowerCase()
     );
@@ -293,7 +366,6 @@ const uniqueCategories = [
       return;
     }
 
-    // Check duplicate colors within this product
     const colors = formData.variants.map((variant) =>
       variant.color.trim().toLowerCase()
     );
@@ -306,7 +378,6 @@ const uniqueCategories = [
     setSaving(true);
 
     try {
-      // Parent product information
       const payload = {
         name: formData.name.trim(),
         brand: formData.brand,
@@ -315,13 +386,12 @@ const uniqueCategories = [
         status: formData.status,
         is_favourite: formData.is_favourite,
 
-        // Aggregate values retained for compatibility
-        // with existing product list components.
         sku: formData.variants[0].sku,
+
         quantity: totalQuantity,
-        unit_price: Number(
-          formData.variants[0].unit_price
-        ) || 0,
+
+        unit_price:
+          Number(formData.variants[0].unit_price) || 0,
 
         warehouse_location:
           formData.variants[0].warehouse_location,
@@ -329,27 +399,49 @@ const uniqueCategories = [
         supplier: formData.variants[0].supplier,
         image_url: formData.variants[0].image_url,
 
-        // Individual sellable variants
-        variants: formData.variants.map((variant) => ({
-          ...(variant.id ? { id: variant.id } : {}),
-          color: variant.color.trim(),
-          sku: variant.sku.trim(),
-          ...(!variant.id ? { quantity: Number(variant.quantity) || 0 } : {}),
-          ...(variant.id && Object.keys(variant.warehouse_edits || {}).length > 0 ? {
-            warehouse_changes: Object.entries(variant.warehouse_edits)
-              .filter(([warehouseId, value]) => Number(value) !== warehouseQuantity(variant, warehouseId))
-              .map(([warehouseId, value]) => ({
-                warehouse_id: warehouseId,
+        variants: formData.variants.map((variant) => {
+          const warehouseChanges = activeWarehouses
+            .map((warehouse) => {
+              const previousQuantity = variant.id
+                ? warehouseQuantity(variant, warehouse.id)
+                : 0;
+
+              const value =
+                variant.warehouse_edits?.[warehouse.id] ??
+                previousQuantity;
+
+              return {
+                warehouse_id: warehouse.id,
                 quantity: Number(value),
-                previous_quantity: warehouseQuantity(variant, warehouseId),
-              })),
-          } : {}),
-          unit_price: Number(variant.unit_price) || 0,
-          warehouse_location: variant.warehouse_location,
-          supplier: variant.supplier,
-          image_url: variant.image_url,
-          status: variant.status,
-        })),
+                previous_quantity: previousQuantity,
+              };
+            })
+            .filter(
+              (change) =>
+                change.quantity !== change.previous_quantity
+            );
+
+          return {
+            ...(variant.id ? { id: variant.id } : {}),
+
+            color: variant.color.trim(),
+            sku: variant.sku.trim(),
+
+            ...(!variant.id
+              ? { quantity: getVariantTotal(variant) }
+              : {}),
+
+            warehouse_changes: warehouseChanges,
+
+            unit_price:
+              Number(variant.unit_price) || 0,
+
+            warehouse_location: variant.warehouse_location,
+            supplier: variant.supplier,
+            image_url: variant.image_url,
+            status: variant.status,
+          };
+        }),
       };
 
       await onSave(payload, product?.id);
@@ -358,9 +450,7 @@ const uniqueCategories = [
     } catch (error) {
       console.error("Failed to save product:", error);
 
-      alert(
-        error.message || "Failed to save product."
-      );
+      alert(error.message || "Failed to save product.");
     } finally {
       setSaving(false);
     }
@@ -388,9 +478,7 @@ const uniqueCategories = [
           className="space-y-6 mt-4"
         >
 
-          {/* -------------------------------- */}
-          {/* COMMON PRODUCT INFORMATION */}
-          {/* -------------------------------- */}
+          {/* PRODUCT INFORMATION */}
 
           <div className="space-y-4">
 
@@ -403,9 +491,7 @@ const uniqueCategories = [
             </div>
 
             <div>
-              <Label htmlFor="name">
-                Product Name *
-              </Label>
+              <Label htmlFor="name">Product Name *</Label>
 
               <Input
                 id="name"
@@ -421,9 +507,7 @@ const uniqueCategories = [
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
               <div>
-                <Label htmlFor="brand">
-                  Brand
-                </Label>
+                <Label htmlFor="brand">Brand</Label>
 
                 <Input
                   id="brand"
@@ -436,9 +520,7 @@ const uniqueCategories = [
               </div>
 
               <div>
-                <Label>
-                  Category
-                </Label>
+                <Label>Category</Label>
 
                 <Select
                   value={formData.category}
@@ -480,16 +562,10 @@ const uniqueCategories = [
                     )
                   }
                 />
-
-                <p className="text-xs text-slate-500 mt-1">
-                  Shared minimum stock threshold for this product.
-                </p>
               </div>
 
               <div>
-                <Label>
-                  Product Status
-                </Label>
+                <Label>Product Status</Label>
 
                 <Select
                   value={formData.status}
@@ -502,17 +578,9 @@ const uniqueCategories = [
                   </SelectTrigger>
 
                   <SelectContent>
-                    <SelectItem value="active">
-                      Active
-                    </SelectItem>
-
-                    <SelectItem value="discontinued">
-                      Discontinued
-                    </SelectItem>
-
-                    <SelectItem value="out_of_stock">
-                      Out of Stock
-                    </SelectItem>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="discontinued">Discontinued</SelectItem>
+                    <SelectItem value="out_of_stock">Out of Stock</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -520,9 +588,7 @@ const uniqueCategories = [
             </div>
           </div>
 
-          {/* -------------------------------- */}
           {/* PRODUCT VARIANTS */}
-          {/* -------------------------------- */}
 
           <div className="border-t pt-5 space-y-4">
 
@@ -534,7 +600,7 @@ const uniqueCategories = [
                 </h3>
 
                 <p className="text-sm text-slate-500">
-                  Add a separate SKU and stock quantity for each color.
+                  Add a separate SKU and warehouse stock for each color.
                 </p>
               </div>
 
@@ -582,18 +648,12 @@ const uniqueCategories = [
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
                   <div>
-                    <Label>
-                      Color *
-                    </Label>
+                    <Label>Color *</Label>
 
                     <Input
                       value={variant.color}
                       onChange={(e) =>
-                        updateVariant(
-                          index,
-                          "color",
-                          e.target.value
-                        )
+                        updateVariant(index, "color", e.target.value)
                       }
                       placeholder="Black, White, Cream"
                       required
@@ -601,91 +661,128 @@ const uniqueCategories = [
                   </div>
 
                   <div>
-                    <Label>
-                      Variant SKU *
-                    </Label>
+                    <Label>Variant SKU *</Label>
 
                     <Input
                       value={variant.sku}
                       onChange={(e) =>
-                        updateVariant(
-                          index,
-                          "sku",
-                          e.target.value
-                        )
+                        updateVariant(index, "sku", e.target.value)
                       }
                       placeholder="e.g. KKB-BLK"
                       required
                     />
                   </div>
 
-                  {/* QUANTITY AND PRICE */}
+                  {/* WAREHOUSE QUANTITIES */}
 
-                  {!variant.id && <div>
-                    <Label>
-                      Quantity
-                    </Label>
+                  <div className="sm:col-span-2 border rounded-lg p-3 bg-white space-y-3">
 
-                    <Input
-                      type="number"
-                      min="0"
-                      value={variant.quantity}
-                      onChange={(e) =>
-                        updateVariant(
-                          index,
-                          "quantity",
-                          Number(e.target.value)
-                        )
-                      }
-                    />
-                  </div>}
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
 
-                  {variant.id && (
-                    <div className="sm:col-span-2 space-y-2">
-                      <p className="text-sm font-medium">Quantity by warehouse</p>
-                      <p className="text-xs text-slate-500">
-                        Each quantity change is recorded as an Adjustment in Stock Movement history.
-                      </p>
-                      {!Array.isArray(variant.warehouse_stock) ? (
-                        <p role="alert" className="text-sm text-red-600">
-                          Warehouse stock is unavailable. Update the backend and reload the product.
+                      <div>
+                        <Label className="font-semibold">
+                          Warehouse Stock
+                        </Label>
+
+                        <p className="text-xs text-slate-500 mt-1">
+                          Enter the quantity stored in each warehouse.
                         </p>
-                      ) : warehousesQuery.isLoading ? (
-                        <p className="text-sm text-slate-500">Loading warehouses...</p>
-                      ) : warehousesQuery.isError ? (
-                        <div role="alert" className="text-sm text-red-600">
-                          Could not load warehouses: {warehousesQuery.error.message}{" "}
-                          <Button type="button" variant="outline" size="sm" onClick={() => warehousesQuery.refetch()}>
-                            Retry
-                          </Button>
-                        </div>
-                      ) : (
-                        (warehousesQuery.data || []).map((warehouse) => (
-                          <div key={warehouse.id} className="flex items-center justify-between gap-3">
-                            <Label htmlFor={`variant-${index}-warehouse-${warehouse.id}`}>
-                              {warehouse.name}{warehouse.is_active === false ? " (inactive)" : ""}
-                            </Label>
-                            <Input
-                              id={`variant-${index}-warehouse-${warehouse.id}`}
-                              className="w-28"
-                              type="number"
-                              min="0"
-                              max="2147483647"
-                              step="1"
-                              required
-                              value={variant.warehouse_edits?.[warehouse.id] ?? warehouseQuantity(variant, warehouse.id)}
-                              onChange={(e) => updateWarehouseQuantity(index, warehouse.id, e.target.value)}
-                            />
-                          </div>
-                        ))
-                      )}
+                      </div>
+
+                      <AddWarehouseButton />
+
                     </div>
-                  )}
+
+                    {warehousesQuery.isLoading ? (
+                      <p className="text-sm text-slate-500">
+                        Loading warehouses...
+                      </p>
+                    ) : warehousesQuery.isError ? (
+                      <div className="text-sm text-red-600">
+                        Could not load warehouses: {warehousesQuery.error.message}
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="ml-2"
+                          onClick={() => warehousesQuery.refetch()}
+                        >
+                          Retry
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-[1fr_120px] gap-3 text-xs font-medium text-slate-500">
+                          <span>WAREHOUSE</span>
+                          <span>QUANTITY</span>
+                        </div>
+
+                        {(warehousesQuery.data || [])
+                          .filter((warehouse) => warehouse.is_active !== false)
+                          .map((warehouse) => {
+                            const currentQuantity = variant.id
+                              ? warehouseQuantity(variant, warehouse.id)
+                              : 0;
+
+                            const quantity =
+                              variant.warehouse_edits?.[warehouse.id] ??
+                              currentQuantity;
+
+                            return (
+                              <div
+                                key={warehouse.id}
+                                className="grid grid-cols-[1fr_120px] gap-3 items-center"
+                              >
+                                <span className="text-sm font-medium">
+                                  {warehouse.name}
+                                </span>
+
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  max="2147483647"
+                                  step="1"
+                                  value={quantity}
+                                  onChange={(e) =>
+                                    updateWarehouseQuantity(
+                                      index,
+                                      warehouse.id,
+                                      e.target.value
+                                    )
+                                  }
+                                  placeholder="0"
+                                />
+                              </div>
+                            );
+                          })}
+
+                        {(warehousesQuery.data || []).filter(
+                          (warehouse) => warehouse.is_active !== false
+                        ).length === 0 && (
+                          <p className="text-sm text-slate-500">
+                            No active warehouses. Create one first.
+                          </p>
+                        )}
+                      </>
+                    )}
+
+                    <div className="flex justify-between items-center border-t pt-3">
+                      <span className="text-sm font-medium">
+                        Total Variant Quantity
+                      </span>
+
+                      <span className="text-lg font-bold text-blue-700">
+                        {getVariantTotal(variant)}
+                      </span>
+                    </div>
+
+                  </div>
+
+                  {/* UNIT PRICE */}
 
                   <div>
-                    <Label>
-                      Unit Price ({currency.symbol})
-                    </Label>
+                    <Label>Unit Price ({currency.symbol})</Label>
 
                     <Input
                       type="number"
@@ -702,12 +799,10 @@ const uniqueCategories = [
                     />
                   </div>
 
-                  {/* WAREHOUSE AND SUPPLIER */}
+                  {/* WAREHOUSE LOCATION */}
 
                   <div>
-                    <Label>
-                      Warehouse Location
-                    </Label>
+                    <Label>Warehouse Location</Label>
 
                     <Input
                       value={variant.warehouse_location}
@@ -722,10 +817,10 @@ const uniqueCategories = [
                     />
                   </div>
 
+                  {/* SUPPLIER */}
+
                   <div>
-                    <Label>
-                      Supplier
-                    </Label>
+                    <Label>Supplier</Label>
 
                     <Input
                       value={variant.supplier}
@@ -743,11 +838,10 @@ const uniqueCategories = [
                   {/* IMAGE */}
 
                   <div className="sm:col-span-2">
-                    <Label>
-                      Product Photo (optional)
-                    </Label>
+                    <Label>Product Photo (optional)</Label>
 
                     <div className="flex items-center gap-3 mb-2">
+
                       {variant.image_url && (
                         <img
                           src={variant.image_url}
@@ -762,8 +856,11 @@ const uniqueCategories = [
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
                           e.target.value = "";
+
                           if (!file) return;
+
                           setPhotoError("");
+
                           try {
                             updateVariant(
                               index,
@@ -788,6 +885,7 @@ const uniqueCategories = [
                           Remove
                         </Button>
                       )}
+
                     </div>
 
                     {photoError && (
@@ -797,7 +895,11 @@ const uniqueCategories = [
                     )}
 
                     <Input
-                      value={variant.image_url?.startsWith("data:") ? "" : variant.image_url}
+                      value={
+                        variant.image_url?.startsWith("data:")
+                          ? ""
+                          : variant.image_url
+                      }
                       onChange={(e) =>
                         updateVariant(
                           index,
@@ -812,18 +914,12 @@ const uniqueCategories = [
                   {/* VARIANT STATUS */}
 
                   <div>
-                    <Label>
-                      Variant Status
-                    </Label>
+                    <Label>Variant Status</Label>
 
                     <Select
                       value={variant.status}
                       onValueChange={(value) =>
-                        updateVariant(
-                          index,
-                          "status",
-                          value
-                        )
+                        updateVariant(index, "status", value)
                       }
                     >
                       <SelectTrigger>
@@ -831,29 +927,21 @@ const uniqueCategories = [
                       </SelectTrigger>
 
                       <SelectContent>
-                        <SelectItem value="active">
-                          Active
-                        </SelectItem>
-
-                        <SelectItem value="discontinued">
-                          Discontinued
-                        </SelectItem>
-
-                        <SelectItem value="out_of_stock">
-                          Out of Stock
-                        </SelectItem>
+                        <SelectItem value="active">Active</SelectItem>
+                        <SelectItem value="discontinued">Discontinued</SelectItem>
+                        <SelectItem value="out_of_stock">Out of Stock</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
 
                 </div>
               </div>
-
             ))}
 
-            {/* TOTAL STOCK */}
+            {/* TOTAL PRODUCT STOCK */}
 
             <div className="bg-blue-50 border border-blue-100 rounded-lg p-4 flex justify-between items-center">
+
               <div>
                 <p className="font-medium text-blue-900">
                   Total Product Stock
@@ -867,25 +955,20 @@ const uniqueCategories = [
               <p className="text-2xl font-bold text-blue-900">
                 {totalQuantity}
               </p>
+
             </div>
 
           </div>
 
-          {/* -------------------------------- */}
           {/* SUPPLIER PRICING */}
-          {/* -------------------------------- */}
 
           {product && (
             <div className="border-t pt-5">
-              <ProductSupplierPricing
-                product={product}
-              />
+              <ProductSupplierPricing product={product} />
             </div>
           )}
 
-          {/* -------------------------------- */}
           {/* ACTION BUTTONS */}
-          {/* -------------------------------- */}
 
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-4 border-t">
 
