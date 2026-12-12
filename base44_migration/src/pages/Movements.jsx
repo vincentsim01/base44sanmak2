@@ -979,7 +979,7 @@ export default function Movements() {
                               variant="outline"
                               size="sm"
                               disabled={
-                                deleteMovement.isPending
+                                deleteMovement.isPending || !!movement.deleted_variant_id
                               }
                               onClick={() =>
                                 setEditingMovement(movement)
@@ -997,7 +997,7 @@ export default function Movements() {
                               variant="destructive"
                               size="sm"
                               disabled={
-                                deleteMovement.isPending
+                                deleteMovement.isPending || !!movement.deleted_variant_id
                               }
                               onClick={() =>
                                 handleDelete(movement)
@@ -1011,6 +1011,11 @@ export default function Movements() {
                             </Button>
 
                           </div>
+                          {movement.deleted_variant_id && (
+                            <p className="mt-1 text-xs text-slate-500">
+                              Read-only: variant deleted.
+                            </p>
+                          )}
                         </td>
 
                       </tr>

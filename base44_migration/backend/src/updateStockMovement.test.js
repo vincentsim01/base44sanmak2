@@ -50,6 +50,14 @@ function fakeClient(movement, products) {
 const movement = { id: "m1", product_id: "a", type: "outbound", quantity: "-3", purpose: null };
 const products = { a: { name: "A", quantity: 7 }, b: { name: "B", quantity: 5 } };
 
+test("movements for deleted variants cannot alter product stock", async () => {
+  const client = fakeClient({ ...movement, deleted_variant_id: "removed-variant" }, products);
+  await assert.rejects(updateStockMovement(client, "m1", { quantity: "1" }), /deleted variants cannot be edited/);
+  await assert.rejects(deleteStockMovement(client, "m1"), /deleted variants cannot be reversed/);
+  assert.deepEqual(client.state.products, products);
+  assert.equal(client.state.movement.id, "m1");
+});
+
 test("editing quantity and type applies only the difference to stock", async () => {
   const client = fakeClient(movement, products);
   const updated = await updateStockMovement(client, "m1", { type: "inbound", quantity: "2.5" });

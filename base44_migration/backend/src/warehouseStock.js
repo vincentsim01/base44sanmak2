@@ -2,6 +2,8 @@
 import { randomUUID } from "node:crypto";
 
 export const MAIN_WAREHOUSE_ID = "warehouse-main";
+export const FRONT_SHOP_WAREHOUSE_ID = "warehouse-f3dacb02-fd73-4229-a13f-1e3495f0250d";
+export const ONLINE_SHOP_WAREHOUSE_ID = 'warehouse-d5f8ccfa-8661-4a23-94aa-00d62b6473e8'
 
 export const warehouseStockJson = `
   COALESCE((
@@ -29,6 +31,7 @@ function fail(message, status = 400) {
 export async function resolveWarehouse(client, warehouseId) {
   const id = String(warehouseId || MAIN_WAREHOUSE_ID).trim();
 
+  console.log("Resolving warehouse with ID:", id);
   const result = await client.query(
     `SELECT id, name, is_active
      FROM warehouses
@@ -57,6 +60,7 @@ export async function changeWarehouseStock(
   client,
   { productId, variantId, warehouse, delta }
 ) {
+   console.log("Resolving warehouse with ID:", warehouse.id);
   if (delta > 0) {
     await client.query(
       `INSERT INTO product_inventory
@@ -383,7 +387,7 @@ export async function reconcileProductInventory(
   const variants = await client.query(
     `SELECT id
      FROM product_variants
-     WHERE product_id = $1`,
+     WHERE product_id = $1 AND archived_at IS NULL`,
     [productId]
   );
 
@@ -395,6 +399,10 @@ export async function reconcileProductInventory(
 // Initialize warehouse schema and migrate existing stock.
 export async function ensureWarehouseSchema(pool) {
   await pool.query(
+    `ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS archived_at timestamptz`
+  );
+
+  await pool.query(
     `INSERT INTO warehouses (id, name)
      VALUES ($1, 'Main Warehouse')
      ON CONFLICT DO NOTHING`,
@@ -404,7 +412,10 @@ export async function ensureWarehouseSchema(pool) {
   await pool.query(
     `ALTER TABLE stock_movements
        ADD COLUMN IF NOT EXISTS warehouse_id text,
-       ADD COLUMN IF NOT EXISTS warehouse_name text`
+       ADD COLUMN IF NOT EXISTS warehouse_name text,
+       ADD COLUMN IF NOT EXISTS deleted_variant_id text,
+       ADD COLUMN IF NOT EXISTS variant_color text,
+       ADD COLUMN IF NOT EXISTS variant_sku text`
   );
 
   await pool.query(
@@ -417,7 +428,7 @@ export async function ensureWarehouseSchema(pool) {
        $1,
        pv.quantity
      FROM product_variants pv
-     WHERE pv.quantity > 0
+     WHERE pv.quantity > 0 AND pv.archived_at IS NULL
        AND NOT EXISTS (
          SELECT 1
          FROM product_inventory pi

@@ -164,6 +164,7 @@ router.post("/checkout", async (req, res) => {
              ON p.id = pv.product_id
            WHERE pv.id = $1
              AND pv.product_id = $2
+             AND pv.archived_at IS NULL
            FOR UPDATE OF pv`,
           [cartItem.variant_id, cartItem.product_id]
         );

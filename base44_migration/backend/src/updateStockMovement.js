@@ -64,6 +64,7 @@ export async function updateStockMovement(client, id, updates) {
     );
     if (!result.rows.length) throw invalid("Stock movement not found", 404);
     const current = result.rows[0];
+    if (current.deleted_variant_id) throw invalid("Movements for deleted variants cannot be edited.", 409);
     const productId = has(updates, "product_id") ? updates.product_id : current.product_id;
     const type = has(updates, "type") ? updates.type : current.type;
     if (typeof productId !== "string" || !productId.trim()) throw invalid("Product is required");
@@ -143,6 +144,7 @@ export async function deleteStockMovement(client, id) {
     );
     if (!result.rows.length) throw invalid("Stock movement not found", 404);
     const movement = result.rows[0];
+    if (movement.deleted_variant_id) throw invalid("Movements for deleted variants cannot be reversed.", 409);
     const quantity = signedQuantity(movement.type, movement.quantity);
     const products = await client.query(
       "SELECT id, name FROM products WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE",

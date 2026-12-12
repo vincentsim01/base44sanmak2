@@ -399,6 +399,12 @@ export default function ProductForm({
         supplier: formData.variants[0].supplier,
         image_url: formData.variants[0].image_url,
 
+        ...(product ? {
+          removed_variant_ids: (product.variants || [])
+            .filter((variant) => !formData.variants.some((current) => current.id === variant.id))
+            .map((variant) => variant.id),
+        } : {}),
+
         variants: formData.variants.map((variant) => {
           const warehouseChanges = activeWarehouses
             .map((warehouse) => {
@@ -674,6 +680,7 @@ export default function ProductForm({
                   </div>
 
                   {/* WAREHOUSE QUANTITIES */}
+
 
                   <div className="sm:col-span-2 border rounded-lg p-3 bg-white space-y-3">
 

@@ -15,6 +15,8 @@ npm install
 cd backend && npm install && cd ..
 ```
 
+Run `npm run format` from the project root to format the frontend and backend, or `npm run format:check` to check formatting without changing files. To format one file, use `npx prettier --write backend\src\routes\auth.js`.
+
 ## 3. Configure and run
 Create root `.env` containing `VITE_API_URL=http://localhost:3000`. In `backend/.env`, set `DATABASE_URL`, `JWT_SECRET`, `PORT=3000`, and `FRONTEND_ORIGIN=http://localhost:5173`.
 
@@ -25,6 +27,8 @@ Open http://localhost:5173.
 On Stock Movements, use Edit to change a movement. Product, type, and quantity changes update current inventory atomically; changes that would make stock negative are rejected. The recorded date remains unchanged.
 Deleting a movement reverses its stock change atomically and is rejected if the reversal would make stock negative.
 Movement editing and deletion require the current backend as well as the current frontend; restart or redeploy both after updating.
+
+Removing a product variant in Edit Product permanently deletes it on save after its stock is zero in every warehouse. Sales and movement records are retained but unlinked; movements for deleted variants cannot be edited or reversed. Deletion is blocked by other linked records, and a product must retain at least one variant. Previously archived variants remain hidden. The API adds columns to `product_variants` and `stock_movements` at startup, so the database account needs permission to alter those tables.
 
 The first account registered becomes the administrator; later registrations are standard users. Sign in is local JWT authentication. Do not expose the API publicly until you have reviewed registration policy and authorization rules.
 

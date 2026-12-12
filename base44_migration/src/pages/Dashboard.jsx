@@ -1,59 +1,69 @@
-import { db } from "@/api/neonClient";
-import { useQuery } from "@tanstack/react-query";
-import { Package, TrendingUp, AlertTriangle, DollarSign } from "lucide-react";
-import MonthlySalesTrend from "../components/dashboard/MonthlySalesTrend";
-import TopProducts from "../components/dashboard/TopProducts";
-import RevenueByCustomerType from "../components/dashboard/RevenueByCustomerType";
-import StatsCard from "../components/dashboard/StatsCard";
-import LowStockAlert from "../components/dashboard/LowStockAlert";
-import RecentMovements from "../components/dashboard/RecentMovements";
-import CategoryChart from "../components/dashboard/CategoryChart";
-import ExportButton from "../components/dashboard/ExportButton";
-import ImportButton from "../components/dashboard/ImportButton";
-import { formatTotalItems } from "../components/dashboard/formatQuantity";
+import { db } from '@/api/neonClient';
+import { useQuery } from '@tanstack/react-query';
+import { Package, TrendingUp, AlertTriangle, DollarSign } from 'lucide-react';
+import MonthlySalesTrend from '../components/dashboard/MonthlySalesTrend';
+import TopProducts from '../components/dashboard/TopProducts';
+import RevenueByCustomerType from '../components/dashboard/RevenueByCustomerType';
+import StatsCard from '../components/dashboard/StatsCard';
+import LowStockAlert from '../components/dashboard/LowStockAlert';
+import RecentMovements from '../components/dashboard/RecentMovements';
+import CategoryChart from '../components/dashboard/CategoryChart';
+import ExportButton from '../components/dashboard/ExportButton';
+import ImportButton from '../components/dashboard/ImportButton';
+import { formatTotalItems } from '../components/dashboard/formatQuantity';
 
 export default function Dashboard() {
   const { data: products = [], isLoading: loadingProducts } = useQuery({
     queryKey: ['products'],
-    queryFn: () => db.entities.Product.list()
+    queryFn: () => db.entities.Product.list(),
   });
 
   const { data: movements = [], isLoading: loadingMovements } = useQuery({
     queryKey: ['movements'],
-    queryFn: () => db.entities.StockMovement.list('-created_date', 20)
+    queryFn: () => db.entities.StockMovement.list('-created_date', 20),
   });
 
   const { data: allMovements = [] } = useQuery({
-    queryKey: ["movements", "all"],
-    queryFn: () => db.entities.StockMovement.list("-created_date")
+    queryKey: ['movements', 'all'],
+    queryFn: () => db.entities.StockMovement.list('-created_date'),
   });
 
   const { data: transactions = [] } = useQuery({
     queryKey: ['customer_transactions'],
-    queryFn: () => db.entities.CustomerTransaction.list('-date')
+    queryFn: () => db.entities.CustomerTransaction.list('-date'),
   });
 
   const { data: customers = [] } = useQuery({
     queryKey: ['customers'],
-    queryFn: () => db.entities.Customer.list()
+    queryFn: () => db.entities.Customer.list(),
   });
 
   const { data: suppliers = [] } = useQuery({
     queryKey: ['suppliers'],
-    queryFn: () => db.entities.Supplier.list()
+    queryFn: () => db.entities.Supplier.list(),
   });
 
-  const totalItems = products.reduce((sum, p) => sum + Number(p.quantity || 0), 0);
-  const totalValue = products.reduce((sum, p) => sum + ((p.quantity || 0) * (p.unit_price || 0)), 0);
-  const lowStockCount = products.filter(p => p.quantity <= p.min_stock_level && p.status === 'active').length;
-  const activeProducts = products.filter(p => p.status === 'active').length;
+  const totalItems = products.reduce(
+    (sum, p) => sum + Number(p.quantity || 0),
+    0
+  );
+  const totalValue = products.reduce(
+    (sum, p) => sum + (p.quantity || 0) * (p.unit_price || 0),
+    0
+  );
+  const lowStockCount = products.filter(
+    (p) => p.quantity <= p.min_stock_level && p.status === 'active'
+  ).length;
+  const activeProducts = products.filter((p) => p.status === 'active').length;
 
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold text-slate-900 tracking-tight">Dashboard</h1>
+            <h1 className="text-3xl font-bold text-slate-900 tracking-tight">
+              Dashboard
+            </h1>
             <p className="text-slate-500 mt-1">Warehouse inventory overview</p>
           </div>
           <div className="flex flex-col gap-3 sm:items-end">
@@ -113,30 +123,30 @@ export default function Dashboard() {
                 entityName="Product"
                 queryKey={['products']}
                 schema={{
-                  type: "object",
+                  type: 'object',
                   properties: {
-                    name: { type: "string" },
-                    sku: { type: "string" },
-                    category: { type: "string" },
-                    quantity: { type: "number" },
-                    min_stock_level: { type: "number" },
-                    warehouse_location: { type: "string" },
-                    unit_price: { type: "number" },
-                    supplier: { type: "string" },
-                    status: { type: "string" },
+                    name: { type: 'string' },
+                    sku: { type: 'string' },
+                    category: { type: 'string' },
+                    quantity: { type: 'number' },
+                    min_stock_level: { type: 'number' },
+                    warehouse_location: { type: 'string' },
+                    unit_price: { type: 'number' },
+                    supplier: { type: 'string' },
+                    status: { type: 'string' },
                   },
-                  required: ["name", "sku"],
+                  required: ['name', 'sku'],
                 }}
                 mapRow={(r) => ({
                   name: r.name,
                   sku: r.sku,
-                  category: r.category || "other",
+                  category: r.category || 'other',
                   quantity: Number(r.quantity) || 0,
                   min_stock_level: Number(r.min_stock_level) || 10,
                   warehouse_location: r.warehouse_location,
                   unit_price: Number(r.unit_price) || 0,
                   supplier: r.supplier,
-                  status: r.status || "active",
+                  status: r.status || 'active',
                 })}
               />
               <ImportButton
@@ -144,31 +154,31 @@ export default function Dashboard() {
                 entityName="Supplier"
                 queryKey={['suppliers']}
                 schema={{
-                  type: "object",
+                  type: 'object',
                   properties: {
-                    name: { type: "string" },
-                    type: { type: "string" },
-                    contact_name: { type: "string" },
-                    email: { type: "string" },
-                    phone: { type: "string" },
-                    address: { type: "string" },
-                    website: { type: "string" },
-                    payment_terms: { type: "string" },
-                    status: { type: "string" },
-                    notes: { type: "string" },
+                    name: { type: 'string' },
+                    type: { type: 'string' },
+                    contact_name: { type: 'string' },
+                    email: { type: 'string' },
+                    phone: { type: 'string' },
+                    address: { type: 'string' },
+                    website: { type: 'string' },
+                    payment_terms: { type: 'string' },
+                    status: { type: 'string' },
+                    notes: { type: 'string' },
                   },
-                  required: ["name"],
+                  required: ['name'],
                 }}
                 mapRow={(r) => ({
                   name: r.name,
-                  type: r.type || "supplier",
+                  type: r.type || 'supplier',
                   contact_name: r.contact_name,
                   email: r.email,
                   phone: r.phone,
                   address: r.address,
                   website: r.website,
                   payment_terms: r.payment_terms,
-                  status: r.status || "active",
+                  status: r.status || 'active',
                   notes: r.notes,
                 })}
               />
@@ -177,18 +187,18 @@ export default function Dashboard() {
                 entityName="Customer"
                 queryKey={['customers']}
                 schema={{
-                  type: "object",
+                  type: 'object',
                   properties: {
-                    name: { type: "string" },
-                    email: { type: "string" },
-                    phone: { type: "string" },
-                    company: { type: "string" },
-                    address: { type: "string" },
-                    customer_type: { type: "string" },
-                    status: { type: "string" },
-                    notes: { type: "string" },
+                    name: { type: 'string' },
+                    email: { type: 'string' },
+                    phone: { type: 'string' },
+                    company: { type: 'string' },
+                    address: { type: 'string' },
+                    customer_type: { type: 'string' },
+                    status: { type: 'string' },
+                    notes: { type: 'string' },
                   },
-                  required: ["name"],
+                  required: ['name'],
                 }}
                 mapRow={(r) => ({
                   name: r.name,
@@ -196,8 +206,8 @@ export default function Dashboard() {
                   phone: r.phone,
                   company: r.company,
                   address: r.address,
-                  customer_type: r.customer_type || "retail",
-                  status: r.status || "active",
+                  customer_type: r.customer_type || 'retail',
+                  status: r.status || 'active',
                   notes: r.notes,
                 })}
               />
@@ -229,13 +239,15 @@ export default function Dashboard() {
             value={lowStockCount}
             subtitle="Need attention"
             icon={AlertTriangle}
-            className={lowStockCount > 0 ? "ring-2 ring-amber-200" : ""}
+            className={lowStockCount > 0 ? 'ring-2 ring-amber-200' : ''}
           />
         </div>
 
         {/* Analytics Section */}
         <div className="mb-6">
-          <h2 className="text-lg font-semibold text-slate-800 mb-4">Sales Analytics</h2>
+          <h2 className="text-lg font-semibold text-slate-800 mb-4">
+            Sales Analytics
+          </h2>
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <div className="lg:col-span-2">
               <MonthlySalesTrend movements={allMovements} />

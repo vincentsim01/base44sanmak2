@@ -47,7 +47,7 @@ function createClient({ failMovement = false } = {}) {
   };
 }
 
-async function checkout(client) {
+async function checkout(client, items = [{ product_id: "p1", quantity: 2 }]) {
   const app = express();
   app.use(express.json());
   app.locals.pool = { connect: async () => client };
@@ -60,7 +60,7 @@ async function checkout(client) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        items: [{ product_id: "p1", quantity: 2 }],
+        items,
         customer_name: "Customer",
         amount_paid: 20,
       }),
@@ -70,6 +70,25 @@ async function checkout(client) {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 }
+
+test("checkout rejects an archived variant from a stale cart", async () => {
+  const client = createClient();
+  const query = client.query.bind(client);
+  client.query = async (sql, params) => {
+    if (sql.includes("FROM product_variants pv")) {
+      return {
+        rows: sql.includes("pv.archived_at IS NULL")
+          ? []
+          : [{ product_name: "Product", quantity: 5, unit_price: 10, status: "active" }],
+      };
+    }
+    return query(sql, params);
+  };
+  const response = await checkout(client, [{ product_id: "p1", variant_id: "v1", quantity: 1 }]);
+  assert.equal(response.status, 400);
+  assert.match(response.body.message, /Variant v1 was not found/);
+  assert.equal(client.state.sales, 0);
+});
 
 test("checkout records a schema-compatible outbound sale movement", async () => {
   const client = createClient();

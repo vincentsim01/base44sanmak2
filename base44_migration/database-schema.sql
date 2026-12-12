@@ -122,6 +122,10 @@ create index if not exists supplier_categories_value_idx on supplier_categories 
 create table if not exists product_suppliers (
   id             text primary key default gen_random_uuid()::text,
   product_id     text not null,
+  variant_id     text,
+  deleted_variant_id text,
+  variant_color  text,
+  variant_sku    text,
   product_name   text,
   supplier_id    text not null,
   supplier_name  text,
