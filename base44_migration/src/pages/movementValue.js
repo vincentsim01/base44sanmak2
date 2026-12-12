@@ -122,3 +122,20 @@ export function summarizeMovementValues(movements) {
 
   return totals;
 }
+
+export function summarizeSoldItems(movements) {
+  const total = { quantity: 0, counted: 0, missing: 0 };
+
+  for (const movement of movements) {
+    if (movement.type !== "outbound" || movement.purpose !== "sale") continue;
+    const quantity = movement.quantity;
+    if (quantity == null || String(quantity).trim() === "" || !Number.isFinite(Number(quantity))) {
+      total.missing++;
+    } else {
+      total.quantity += Math.abs(Number(quantity));
+      total.counted++;
+    }
+  }
+
+  return total;
+}

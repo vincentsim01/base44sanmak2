@@ -38,6 +38,7 @@ import {
   getMovementSpend,
   getMovementUnitPrice,
   summarizeMovementValues,
+  summarizeSoldItems,
 } from "./movementValue";
 import {
   buildMovementExportRows,
@@ -354,6 +355,8 @@ export default function Movements() {
     (total, movement) => total + (getMovementSpend(movement) ?? 0),
     0
   );
+  const soldItems = summarizeSoldItems(filteredMovements);
+  const movementValues = summarizeMovementValues(filteredMovements);
 
   const handleExport = () => {
     setExportError("");
@@ -430,6 +433,35 @@ export default function Movements() {
           <Download className="mr-2 h-4 w-4" />
           Export to Excel
         </Button>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Card className="p-4">
+          <p className="text-sm text-gray-500">Items sold</p>
+          <p className="text-2xl font-semibold">
+            {soldItems.missing && !soldItems.counted ? "Unavailable" : soldItems.quantity.toLocaleString()}
+          </p>
+          {soldItems.missing > 0 && (
+            <p className="text-sm text-gray-500">{soldItems.missing} movements with unavailable quantities</p>
+          )}
+        </Card>
+        {[
+          ["sold", "Sales value"],
+          ["received", "Received stock value"],
+        ].map(([kind, label]) => {
+          const total = movementValues[kind];
+          return (
+            <Card key={kind} className="p-4">
+              <p className="text-sm text-gray-500">{label}</p>
+              <p className="text-2xl font-semibold">
+                {total?.missing && !total.priced ? "Unavailable" : formatPrice(total?.amount ?? 0, currency.code)}
+              </p>
+              {total?.missing > 0 && (
+                <p className="text-sm text-gray-500">{total.missing} movements with unavailable values</p>
+              )}
+            </Card>
+          );
+        })}
       </div>
 
       {/* SEARCH AND FILTER */}

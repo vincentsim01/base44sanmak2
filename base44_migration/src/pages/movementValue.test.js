@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { getMovementValue, summarizeMovementValues } from "./movementValue.js";
+import { getMovementValue, summarizeMovementValues, summarizeSoldItems } from "./movementValue.js";
 
 test("calculates received cost in IDR and sale value from signed quantities", () => {
   assert.equal(getMovementValue({ type: "inbound", unit_price: "6.8", quantity: "2" }).amount, 34000);
@@ -26,6 +26,20 @@ test("summarizes received and sold separately and identifies missing prices", ()
     received: { amount: 17000, priced: 1, missing: 0 },
     sold: { amount: 20, priced: 1, missing: 1 },
   });
+});
+
+test("counts quantities sold even without prices, excluding non-sales and reporting unavailable quantities", () => {
+  const movements = [
+    { type: "outbound", purpose: "sale", quantity: "-3" },
+    { type: "outbound", purpose: "sale", quantity: 2, sale_price: 0 },
+    { type: "outbound", purpose: "sale", quantity: null },
+    { type: "outbound", purpose: "sale", quantity: "invalid" },
+    { type: "outbound", purpose: "discard", quantity: -10 },
+    { type: "inbound", purpose: "sale", quantity: 10 },
+  ];
+  assert.deepEqual(summarizeSoldItems(movements), { quantity: 5, counted: 2, missing: 2 });
+  assert.deepEqual(summarizeSoldItems(movements.slice(1, 2)), { quantity: 2, counted: 1, missing: 0 });
+  assert.deepEqual(summarizeSoldItems([]), { quantity: 0, counted: 0, missing: 0 });
 });
 
 test("uses recorded purchase cost in IDR when the supplier price is absent", () => {

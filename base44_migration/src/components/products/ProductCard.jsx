@@ -6,6 +6,7 @@ import { useCurrency } from "@/lib/currency";
 import { Package, MapPin, Edit, ArrowUpRight, ArrowDownLeft, Trash2, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/AuthContext";
+import { format, isValid } from "date-fns";
 
 const statusColors = {
   active: "bg-emerald-100 text-emerald-700",
@@ -29,6 +30,7 @@ export default function ProductCard({ product, onEdit, onStockIn, onStockOut, on
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const isLowStock = product.quantity <= product.min_stock_level && product.status === 'active';
+  const updatedDate = product.updated_date ? new Date(product.updated_date) : null;
   
   return (
     <Card
@@ -120,6 +122,12 @@ export default function ProductCard({ product, onEdit, onStockIn, onStockOut, on
                 <p className="text-sm font-medium text-slate-700 mt-0.5">{formatPrice(product.unit_price, currency.code)} / unit</p>
               )}
               <p className="text-xs text-slate-400 mt-0.5">1 unit = 1/2 dozen (6 pcs)</p>
+              <p className="text-xs text-slate-500 mt-1">
+                Last updated:{" "}
+                {updatedDate && isValid(updatedDate)
+                  ? <time dateTime={updatedDate.toISOString()}>{format(updatedDate, "dd MMM yyyy, HH:mm")}</time>
+                  : "Unavailable"}
+              </p>
             </div>
             
             <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
