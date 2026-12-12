@@ -1,10 +1,29 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { getAmountFilterError, getCustomMovementDateRange, getMovementDateRange, matchesMovementAmount, matchesMovementDate } from "./movementFilters.js";
+import { getAmountFilterError, getCustomMovementDateRange, getMovementDateRange, getMovementPartyNames, matchesMovementAmount, matchesMovementDate, matchesMovementParty } from "./movementFilters.js";
 import { getMovementSpend } from "./movementValue.js";
 
 const movementAt = (year, month, day, hour = 0) => ({
   created_date: new Date(year, month - 1, day, hour).toISOString(),
+});
+
+test("party options and filters use recorded names, including unlinked movements", () => {
+  const movements = [
+    { customer_name: " Alice ", supplier_name: "Vendor" },
+    { customer_name: "Alice", supplier_name: null },
+    { customer_name: "Bob", supplier_name: "Other" },
+    { customer_name: " ", supplier_name: undefined },
+  ];
+  assert.deepEqual(getMovementPartyNames(movements, "customer_name"), ["Alice", "Bob"]);
+  assert.deepEqual(getMovementPartyNames(movements, "supplier_name"), ["Other", "Vendor"]);
+  assert.equal(matchesMovementParty(movements[0], "customer_name", "Alice"), true);
+  assert.equal(matchesMovementParty(movements[1], "supplier_name", "Vendor"), false);
+  assert.equal(matchesMovementParty(movements[2], "customer_name", "Alice"), false);
+  assert.equal(matchesMovementParty(movements[3], "customer_name", ""), true);
+  assert.deepEqual(movements.filter((movement) =>
+    matchesMovementParty(movement, "customer_name", "Alice") &&
+    matchesMovementParty(movement, "supplier_name", "Vendor")
+  ), [movements[0]]);
 });
 
 test("date, ISO week, month and year include their local boundaries only", () => {

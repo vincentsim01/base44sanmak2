@@ -1,6 +1,17 @@
 import { addDays, addMonths, addWeeks, addYears, format, isValid, parseISO, startOfDay, startOfYear } from "date-fns";
 import { getMovementSpend, getMovementValue } from "./movementValue.js";
 
+export function getMovementPartyNames(movements, field) {
+  return [...new Set(movements
+    .map((movement) => typeof movement[field] === "string" ? movement[field].trim() : "")
+    .filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
+export function matchesMovementParty(movement, field, selectedName) {
+  return !selectedName ||
+    (typeof movement[field] === "string" && movement[field].trim() === selectedName);
+}
+
 export function getMovementDateRange(period, value, now = new Date()) {
   if (period === "all") return { start: null, end: null };
   if (period === "ytd") {

@@ -48,8 +48,10 @@ import {
   getAmountFilterError,
   getCustomMovementDateRange,
   getMovementDateRange,
+  getMovementPartyNames,
   matchesMovementAmount,
   matchesMovementDate,
+  matchesMovementParty,
 } from "./movementFilters";
 
 import {
@@ -107,6 +109,8 @@ function ReferenceGroupDetails({ movements }) {
 export default function Movements() {
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [customerFilter, setCustomerFilter] = useState("");
+  const [supplierFilter, setSupplierFilter] = useState("");
   const [datePeriod, setDatePeriod] = useState("all");
   const [dateValue, setDateValue] = useState("");
   const [dateEndValue, setDateEndValue] = useState("");
@@ -225,13 +229,15 @@ export default function Movements() {
     queryFn: () => db.entities.Product.list(),
   });
   const imageLookup = useMemo(() => buildProductImageLookup(products), [products]);
+  const customers = useMemo(() => getMovementPartyNames(movements, "customer_name"), [movements]);
+  const suppliers = useMemo(() => getMovementPartyNames(movements, "supplier_name"), [movements]);
 
   const dateRange = datePeriod === "custom"
     ? getCustomMovementDateRange(dateValue, dateEndValue)
     : getMovementDateRange(datePeriod, dateValue);
   const amountError = amountMetric === "all" ? "" : getAmountFilterError(minAmount, maxAmount);
   const hasFilters = !!searchTerm || typeFilter !== "all" ||
-    datePeriod !== "all" || amountMetric !== "all";
+    !!customerFilter || !!supplierFilter || datePeriod !== "all" || amountMetric !== "all";
 
   const changeDatePeriod = (period) => {
     const now = new Date();
@@ -285,6 +291,8 @@ export default function Movements() {
         movement.type === typeFilter;
 
       return matchesSearch && matchesType &&
+        matchesMovementParty(movement, "customer_name", customerFilter) &&
+        matchesMovementParty(movement, "supplier_name", supplierFilter) &&
         matchesMovementDate(movement, dateRange) &&
         matchesMovementAmount(movement, amountMetric, minAmount, maxAmount);
     }
@@ -472,6 +480,36 @@ export default function Movements() {
 
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-2">
+          <Label htmlFor="movement-customer">Customer</Label>
+          <select
+            id="movement-customer"
+            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+            value={customerFilter}
+            onChange={(event) => setCustomerFilter(event.target.value)}
+          >
+            <option value="">All customers</option>
+            {customers.map((customer) => (
+              <option key={customer} value={customer}>{customer}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="movement-supplier">Supplier / Vendor</Label>
+          <select
+            id="movement-supplier"
+            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+            value={supplierFilter}
+            onChange={(event) => setSupplierFilter(event.target.value)}
+          >
+            <option value="">All suppliers</option>
+            {suppliers.map((supplier) => (
+              <option key={supplier} value={supplier}>{supplier}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-2">
           <Label htmlFor="movement-date-period">Date period</Label>
           <select
             id="movement-date-period"
@@ -565,6 +603,8 @@ export default function Movements() {
             onClick={() => {
               setSearchTerm("");
               setTypeFilter("all");
+              setCustomerFilter("");
+              setSupplierFilter("");
               setDatePeriod("all");
               setDateValue("");
               setDateEndValue("");
