@@ -112,8 +112,31 @@ app.get('/api/health', async (req, res) => {
 
 app.use('/api/auth', authRoutes);
 
-app.use('/api', authenticateApiRequest);
-app.use('/api', restrictUserAccess);
+// Public product endpoints for Sanmak ecommerce
+const isPublicProductRead = (req) => {
+  return (
+    req.method === 'GET' &&
+    (req.path === '/products' || /^\/products\/[^/]+\/?$/.test(req.path))
+  );
+};
+
+// Authentication required for all other API endpoints
+app.use('/api', (req, res, next) => {
+  if (isPublicProductRead(req)) {
+    return next();
+  }
+
+  return authenticateToken(req, res, next);
+});
+
+// User access restrictions for protected endpoints
+app.use('/api', (req, res, next) => {
+  if (isPublicProductRead(req)) {
+    return next();
+  }
+
+  return restrictUserAccess(req, res, next);
+});
 
 app.use('/api/pos', posRoutes);
 
