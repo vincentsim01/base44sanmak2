@@ -57,7 +57,7 @@ app.locals.pool = pool;
 
 const allowedOrigins = (
   process.env.FRONTEND_ORIGIN ||
-  'http://localhost:5173,http://localhost:3001,https://base44sanmak2.vercel.app,https://base44sanmak2-l6uw.vercel.app,https://sanmakfork2.vercel.app/'
+  'http://localhost:5173,http://localhost:3001,https://base44sanmak2.vercel.app,https://base44sanmak2-l6uw.vercel.app,https://sanmakfork2.vercel.app'
 )
   .split(',')
   .map((origin) => origin.trim().replace(/\/+$/, ''));
@@ -68,6 +68,7 @@ app.use(
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
+      console.log('Blocked CORS origin:', origin);
 
       return callback(new Error('Origin not allowed by CORS'));
     },
