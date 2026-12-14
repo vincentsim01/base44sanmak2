@@ -113,7 +113,6 @@ app.get('/api/health', async (req, res) => {
 
 app.use('/api/auth', authRoutes);
 
-// Public product endpoints for Sanmak ecommerce
 const isPublicProductRead = (req) => {
   return (
     req.method === 'GET' &&
@@ -121,7 +120,6 @@ const isPublicProductRead = (req) => {
   );
 };
 
-// Authentication required for all other API endpoints
 app.use('/api', (req, res, next) => {
   if (isPublicProductRead(req)) {
     return next();
@@ -130,7 +128,6 @@ app.use('/api', (req, res, next) => {
   return authenticateApiRequest(req, res, next);
 });
 
-// User access restrictions for protected endpoints
 app.use('/api', (req, res, next) => {
   if (isPublicProductRead(req)) {
     return next();
@@ -143,7 +140,7 @@ app.use('/api/ecommerce', ecommerceRoutes);
 app.use('/api/pos', posRoutes);
 
 // --------------------------------------
-// DATABASE TABLES AND ALLOWED COLUMNS
+// DATABASE TABLES
 // --------------------------------------
 
 const TABLES = {
@@ -318,6 +315,7 @@ function filterFields(table, body, exclude = []) {
 
 app.get('/api/products', async (req, res) => {
   console.log('GET /api/products called');
+
   try {
     const result = await pool.query(`
       SELECT
@@ -344,7 +342,9 @@ app.get('/api/products', async (req, res) => {
           '[]'::json
         ) AS variants
       FROM products p
-      LEFT JOIN product_variants pv ON pv.product_id = p.id AND pv.archived_at IS NULL
+      LEFT JOIN product_variants pv
+        ON pv.product_id = p.id
+        AND pv.archived_at IS NULL
       GROUP BY p.id
       ORDER BY p.created_date DESC NULLS LAST
     `);
@@ -366,6 +366,7 @@ app.get('/api/products', async (req, res) => {
 
 app.get('/api/products/:id', async (req, res) => {
   console.log(`GET /api/products/${req.params.id} called`);
+
   if (req.params.id === 'count') {
     try {
       const result = await pool.query(
@@ -408,7 +409,9 @@ app.get('/api/products/:id', async (req, res) => {
             '[]'::json
           ) AS variants
         FROM products p
-        LEFT JOIN product_variants pv ON pv.product_id = p.id AND pv.archived_at IS NULL
+        LEFT JOIN product_variants pv
+          ON pv.product_id = p.id
+          AND pv.archived_at IS NULL
         WHERE p.id = $1
         GROUP BY p.id
       `,
@@ -438,6 +441,7 @@ app.get('/api/products/:id', async (req, res) => {
 
 app.post('/api/products', async (req, res) => {
   console.log('POST /api/products called');
+
   const client = await pool.connect();
 
   try {
@@ -471,7 +475,6 @@ app.post('/api/products', async (req, res) => {
 
     const productColumns = ['id', ...Object.keys(data)];
     const productValues = [productId, ...Object.values(data)];
-
     const productPlaceholders = productValues.map((_, i) => `$${i + 1}`);
 
     const productResult = await client.query(
@@ -505,7 +508,6 @@ app.post('/api/products', async (req, res) => {
 
       const columns = Object.keys(variantData);
       const values = Object.values(variantData);
-
       const placeholders = values.map((_, i) => `$${i + 1}`);
 
       const result = await client.query(
@@ -581,6 +583,7 @@ app.post('/api/products', async (req, res) => {
 
 app.post('/api/products/:id/variants', async (req, res) => {
   console.log(`POST /api/products/${req.params.id}/variants called`);
+
   const client = await pool.connect();
 
   try {
@@ -627,7 +630,6 @@ app.post('/api/products/:id/variants', async (req, res) => {
 
     const columns = Object.keys(data);
     const values = Object.values(data);
-
     const placeholders = values.map((_, i) => `$${i + 1}`);
 
     const result = await client.query(
@@ -678,6 +680,7 @@ app.post('/api/products/:id/variants', async (req, res) => {
 
 app.get('/api/:table', async (req, res) => {
   console.log(`GET /api/${req.params.table} called`);
+
   const { table } = req.params;
 
   if (!isValidTable(table)) {
@@ -693,7 +696,10 @@ app.get('/api/:table', async (req, res) => {
 
     const values = [];
     const conditions = [];
-    if (table === 'product_variants') conditions.push('archived_at IS NULL');
+
+    if (table === 'product_variants') {
+      conditions.push('archived_at IS NULL');
+    }
 
     if (req.query.filter) {
       let filter;
@@ -719,9 +725,7 @@ app.get('/api/:table', async (req, res) => {
     }
 
     const sortValue = req.query.sort || '-created_date';
-
     const descending = sortValue.startsWith('-');
-
     const sortColumn = descending ? sortValue.slice(1) : sortValue;
 
     if (allowedColumns.includes(sortColumn)) {
@@ -756,6 +760,7 @@ app.get('/api/:table', async (req, res) => {
 
 app.get('/api/:table/count', async (req, res) => {
   console.log(`GET /api/${req.params.table}/count called`);
+
   const { table } = req.params;
 
   if (!isValidTable(table)) {
@@ -766,7 +771,9 @@ app.get('/api/:table/count', async (req, res) => {
 
   try {
     const result = await pool.query(
-      `SELECT COUNT(*)::int AS count FROM "${table}"${table === 'product_variants' ? ' WHERE archived_at IS NULL' : ''}`
+      `SELECT COUNT(*)::int AS count FROM "${table}"${
+        table === 'product_variants' ? ' WHERE archived_at IS NULL' : ''
+      }`
     );
 
     res.json(result.rows[0]);
@@ -786,6 +793,7 @@ app.get('/api/:table/count', async (req, res) => {
 
 app.get('/api/stock_movements/edit-capabilities', (req, res) => {
   console.log('GET /api/stock_movements/edit-capabilities called');
+
   res.json({
     atomicStockMovementEdit: true,
   });
@@ -806,7 +814,9 @@ app.get('/api/:table/:id', async (req, res) => {
 
   try {
     const result = await pool.query(
-      `SELECT * FROM "${table}" WHERE id = $1${table === 'product_variants' ? ' AND archived_at IS NULL' : ''}`,
+      `SELECT * FROM "${table}" WHERE id = $1${
+        table === 'product_variants' ? ' AND archived_at IS NULL' : ''
+      }`,
       [id]
     );
 
@@ -833,6 +843,7 @@ app.get('/api/:table/:id', async (req, res) => {
 
 app.post('/api/:table', async (req, res) => {
   const { table } = req.params;
+
   console.log(`POST /api/${table} called`);
 
   if (!isValidTable(table)) {
@@ -841,7 +852,10 @@ app.post('/api/:table', async (req, res) => {
     });
   }
 
+  // ------------------------------------
   // STOCK MOVEMENT: ATOMIC STOCK UPDATE
+  // ------------------------------------
+
   if (table === 'stock_movements') {
     const client = await pool.connect();
 
@@ -898,7 +912,12 @@ app.post('/api/:table', async (req, res) => {
       let newQuantity;
       let warehouse = null;
 
-      if (variant_id) {
+      // VARIANT-LEVEL STOCK
+      if (
+        variant_id !== null &&
+        variant_id !== undefined &&
+        String(variant_id).trim() !== ''
+      ) {
         warehouse = await resolveWarehouse(client, warehouse_id);
 
         const variantResult = await client.query(
@@ -914,10 +933,13 @@ app.post('/api/:table', async (req, res) => {
               p.quantity AS parent_quantity
             FROM product_variants pv
             JOIN products p ON p.id = pv.product_id
-            WHERE pv.id = $1 AND pv.product_id = $2 AND pv.archived_at IS NULL
+            WHERE pv.id = $1
+              AND pv.product_id = $2
+              AND pv.archived_at IS NULL
+              AND COALESCE(pv.status, 'active') <> 'deleted'
             FOR UPDATE OF pv
           `,
-          [variant_id, product_id]
+          [String(variant_id).trim(), product_id]
         );
 
         if (variantResult.rows.length === 0) {
@@ -943,7 +965,6 @@ app.post('/api/:table', async (req, res) => {
         };
 
         previousQuantity = Number(row.variant_quantity || 0);
-
         newQuantity = previousQuantity + signedQuantity;
 
         if (newQuantity < 0) {
@@ -956,7 +977,7 @@ app.post('/api/:table', async (req, res) => {
 
         await changeWarehouseStock(client, {
           productId: product_id,
-          variantId: variant_id,
+          variantId: variant.id,
           warehouse,
           delta: signedQuantity,
         });
@@ -972,11 +993,10 @@ app.post('/api/:table', async (req, res) => {
           [
             newQuantity,
             newQuantity <= 0 ? 'out_of_stock' : 'active',
-            variant_id,
+            variant.id,
           ]
         );
 
-        // Recalculate parent quantity from all variants.
         await client.query(
           `
             UPDATE products AS p
@@ -995,6 +1015,7 @@ app.post('/api/:table', async (req, res) => {
               SELECT COALESCE(SUM(quantity), 0)::int AS total
               FROM product_variants
               WHERE product_id = $1
+                AND archived_at IS NULL
             ) AS totals
             WHERE p.id = $1
           `,
@@ -1008,6 +1029,12 @@ app.post('/api/:table', async (req, res) => {
 
         product.quantity = parentResult.rows[0].quantity;
       } else {
+        // --------------------------------
+        // LEGACY PRODUCT-LEVEL STOCK
+        // --------------------------------
+        // Only allow this when the product has NO active variants.
+        // This prevents missing variant_id from changing parent stock.
+
         const productResult = await client.query(
           `
             SELECT id, name, quantity
@@ -1028,8 +1055,28 @@ app.post('/api/:table', async (req, res) => {
 
         product = productResult.rows[0];
 
-        previousQuantity = Number(product.quantity || 0);
+        const variantCheck = await client.query(
+          `
+            SELECT id
+            FROM product_variants
+            WHERE product_id = $1
+              AND archived_at IS NULL
+              AND COALESCE(status, 'active') <> 'deleted'
+            LIMIT 1
+          `,
+          [product_id]
+        );
 
+        if (variantCheck.rows.length > 0) {
+          await client.query('ROLLBACK');
+
+          return res.status(400).json({
+            message:
+              'This product has variants. Please select a specific variant before recording Stock In or Stock Out.',
+          });
+        }
+
+        previousQuantity = Number(product.quantity || 0);
         newQuantity = previousQuantity + signedQuantity;
 
         if (newQuantity < 0) {
@@ -1069,14 +1116,15 @@ app.post('/api/:table', async (req, res) => {
           )
           VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-            $12, $13, $14, $15, $16, $17, $18, NOW(), NOW(), $19, $20, $21
+            $12, $13, $14, $15, $16, $17, $18, NOW(), NOW(),
+            $19, $20, $21
           )
           RETURNING *
         `,
         [
           id || randomUUID(),
           product_id,
-          variant_id || null,
+          variant?.id || null,
           product_name || product.name,
           type,
           signedQuantity,
@@ -1122,7 +1170,10 @@ app.post('/api/:table', async (req, res) => {
     }
   }
 
+  // ------------------------------------
   // NORMAL CREATE
+  // ------------------------------------
+
   try {
     const data = filterFields(table, req.body, [
       'created_date',
@@ -1193,6 +1244,7 @@ app.post('/api/:table', async (req, res) => {
 
 app.patch('/api/product-variants/:id', async (req, res) => {
   console.log(`PATCH /api/product-variants/${req.params.id} called`);
+
   const data = filterFields('product_variants', req.body, [
     'id',
     'product_id',
@@ -1220,7 +1272,8 @@ app.patch('/api/product-variants/:id', async (req, res) => {
       `
         UPDATE product_variants
         SET ${setSQL}, updated_date = NOW()
-        WHERE id = $${values.length} AND archived_at IS NULL
+        WHERE id = $${values.length}
+          AND archived_at IS NULL
         RETURNING *
       `,
       values
@@ -1252,7 +1305,8 @@ app.patch('/api/product-variants/:id', async (req, res) => {
 app.put('/api/products/:id', async (req, res) => {
   const client = await pool.connect();
 
-  console.log('check kepangil ga woi :');
+  console.log('Updating product:', req.params.id);
+
   try {
     const {
       variants,
@@ -1309,7 +1363,6 @@ app.put('/api/products/:id', async (req, res) => {
         .join(', ');
 
       const values = Object.values(data);
-
       values.push(req.params.id);
 
       await client.query(
@@ -1322,7 +1375,6 @@ app.put('/api/products/:id', async (req, res) => {
       );
     }
 
-    // Update existing and new variants.
     for (const variant of variants || []) {
       if (
         !variant ||
@@ -1350,7 +1402,6 @@ app.put('/api/products/:id', async (req, res) => {
           .join(', ');
 
         const values = Object.values(variantData);
-
         values.push(variant.id, req.params.id);
 
         const result = await client.query(
@@ -1371,15 +1422,7 @@ app.put('/api/products/:id', async (req, res) => {
           );
         }
 
-        // Update warehouse quantities and record adjustments.
         if (variant.warehouse_changes !== undefined) {
-          console.log('WAREHOUSE UPDATE REQUEST:', {
-            productId: req.params.id,
-            variantId: variant.id,
-            userId: req.user?.id,
-            changes: variant.warehouse_changes,
-          });
-
           await updateWarehouseQuantities(
             client,
             req.params.id,
@@ -1387,11 +1430,8 @@ app.put('/api/products/:id', async (req, res) => {
             variant.warehouse_changes,
             req.user.id
           );
-
-          console.log('WAREHOUSE UPDATE SUCCESS');
         }
       } else {
-        // Insert new variant.
         const insertData = {
           product_id: req.params.id,
           ...variantData,
@@ -1399,16 +1439,8 @@ app.put('/api/products/:id', async (req, res) => {
 
         const columns = Object.keys(insertData);
         const values = Object.values(insertData);
-
         const placeholders = values.map((_, i) => `$${i + 1}`);
 
-        // await client.query(
-        //   `
-        //     INSERT INTO product_variants (${columns.map((c) => `"${c}"`).join(", ")})
-        //     VALUES (${placeholders.join(", ")})
-        //   `,
-        //   values
-        // );
         const result = await client.query(
           `
             INSERT INTO product_variants (${columns.map((c) => `"${c}"`).join(', ')})
@@ -1429,21 +1461,11 @@ app.put('/api/products/:id', async (req, res) => {
         }
       }
     }
-    console.log(`Finished processing variants for product ${req.params.id}`);
 
-    console.log(
-      `Deleting removed variants for product ${req.params.id}:`,
-      removed_variant_ids
-    );
     await deleteProductVariants(client, req.params.id, removed_variant_ids);
 
-    // Synchronize all variant quantities with warehouse inventory.
-    console.log(`Reconciling inventory for product ${req.params.id}`);
     await reconcileProductInventory(client, req.params.id);
 
-    // IMPORTANT:
-    // Calculate the parent total directly in SQL.
-    // This avoids the PostgreSQL integer/numeric parameter conflict.
     await client.query(
       `
         UPDATE products AS p
@@ -1463,16 +1485,13 @@ app.put('/api/products/:id', async (req, res) => {
             COALESCE(SUM(pv.quantity), 0)::int AS total
           FROM product_variants pv
           WHERE pv.product_id = $1
+            AND pv.archived_at IS NULL
         ) AS totals
         WHERE p.id = $1
       `,
       [req.params.id]
     );
 
-    // Return the updated product and all warehouse quantities.
-    console.log(
-      `Fetching updated product and warehouse quantities for product ${req.params.id}`
-    );
     const updatedResult = await client.query(
       `
         SELECT
@@ -1499,7 +1518,9 @@ app.put('/api/products/:id', async (req, res) => {
             '[]'::json
           ) AS variants
         FROM products p
-        LEFT JOIN product_variants pv ON pv.product_id = p.id AND pv.archived_at IS NULL
+        LEFT JOIN product_variants pv
+          ON pv.product_id = p.id
+          AND pv.archived_at IS NULL
         WHERE p.id = $1
         GROUP BY p.id
       `,
@@ -1532,7 +1553,7 @@ app.put('/api/products/:id', async (req, res) => {
 app.patch('/api/:table/:id', async (req, res) => {
   const { table, id } = req.params;
 
-  console.log('PATCH /api/:table/:id called with table:', table, 'id:', id);
+  console.log('PATCH /api/:table/:id:', table, id);
 
   if (!isValidTable(table)) {
     return res.status(404).json({
@@ -1608,7 +1629,9 @@ app.patch('/api/:table/:id', async (req, res) => {
       `
         UPDATE "${table}"
         SET ${setSQL}, "updated_date" = CURRENT_TIMESTAMP
-        WHERE id = $${values.length}${table === 'product_variants' ? ' AND archived_at IS NULL' : ''}
+        WHERE id = $${values.length}${
+          table === 'product_variants' ? ' AND archived_at IS NULL' : ''
+        }
         RETURNING *
       `,
       values
@@ -1691,21 +1714,29 @@ app.delete(
 app.delete('/api/product-variants/:id', requireAdmin, async (req, res) => {
   let client;
   let transactionStarted = false;
+
   try {
     client = await pool.connect();
+
     await client.query('BEGIN');
     transactionStarted = true;
+
     const result = await client.query(
-      `SELECT pv.*, p.id AS parent_id FROM products p
-         JOIN product_variants pv ON pv.product_id = p.id
-         WHERE pv.id = $1 AND pv.archived_at IS NULL
-         FOR UPDATE OF p`,
+      `
+        SELECT pv.*, p.id AS parent_id
+        FROM products p
+        JOIN product_variants pv ON pv.product_id = p.id
+        WHERE pv.id = $1
+          AND pv.archived_at IS NULL
+        FOR UPDATE OF p
+      `,
       [req.params.id]
     );
 
     if (result.rows.length === 0) {
       await client.query('ROLLBACK');
       transactionStarted = false;
+
       return res.status(404).json({
         message: 'Variant not found',
       });
@@ -1714,16 +1745,22 @@ app.delete('/api/product-variants/:id', requireAdmin, async (req, res) => {
     await deleteProductVariants(client, result.rows[0].parent_id, [
       req.params.id,
     ]);
+
     await client.query('COMMIT');
     transactionStarted = false;
+
     return res.json({
       message: 'Product variant deleted successfully',
       record: result.rows[0],
     });
   } catch (error) {
-    if (transactionStarted) await client.query('ROLLBACK');
-    if (!error.status)
+    if (transactionStarted) {
+      await client.query('ROLLBACK');
+    }
+
+    if (!error.status) {
       console.error('DELETE /api/product-variants/:id:', error);
+    }
 
     return res.status(error.status || 500).json({
       message: error.status ? error.message : 'Could not delete variant',
@@ -1805,6 +1842,7 @@ console.log('BACKEND STARTING - process ID:', process.pid);
 ensureWarehouseSchema(pool)
   .then(() => {
     console.log('Warehouse tables ready');
+
     app.listen(PORT, () => {
       console.log(`StockFlow API running on port ${PORT}`);
       console.log('Authentication: ENABLED');
@@ -1815,4 +1853,3 @@ ensureWarehouseSchema(pool)
     process.exitCode = 1;
     return pool.end();
   });
-//
