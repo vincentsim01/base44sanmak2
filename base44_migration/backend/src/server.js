@@ -126,7 +126,7 @@ app.use('/api', (req, res, next) => {
     return next();
   }
 
-  return authenticateToken(req, res, next);
+  return authenticateApiRequest(req, res, next);
 });
 
 // User access restrictions for protected endpoints
@@ -137,6 +137,8 @@ app.use('/api', (req, res, next) => {
 
   return restrictUserAccess(req, res, next);
 });
+
+app.use('/api/pos', posRoutes);
 
 app.use('/api/pos', posRoutes);
 
