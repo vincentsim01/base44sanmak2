@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import pg from 'pg';
+import ecommerceRoutes from './routes/ecommerce.js';
 import { randomUUID } from 'node:crypto';
 
 import authRoutes from './routes/auth.js';
@@ -138,8 +139,7 @@ app.use('/api', (req, res, next) => {
   return restrictUserAccess(req, res, next);
 });
 
-app.use('/api/pos', posRoutes);
-
+app.use('/api/ecommerce', ecommerceRoutes);
 app.use('/api/pos', posRoutes);
 
 // --------------------------------------
