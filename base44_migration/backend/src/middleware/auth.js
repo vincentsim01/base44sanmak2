@@ -1,6 +1,15 @@
 
 import jwt from "jsonwebtoken";
 
+export function authenticateApiRequest(req, res, next) {
+  const isProductRead =
+    (req.method === "GET" || req.method === "HEAD") &&
+    /^\/products(?:\/[^/]+)?\/?$/i.test(req.path);
+
+  if (isProductRead && !req.headers.authorization) return next();
+  return authenticateToken(req, res, next);
+}
+
 export async function authenticateToken(req, res, next) {
   try {
     const header = req.headers.authorization || "";

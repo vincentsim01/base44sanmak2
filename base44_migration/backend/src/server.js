@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 
 import authRoutes from './routes/auth.js';
 import {
-  authenticateToken,
+  authenticateApiRequest,
   requireAdmin,
   restrictUserAccess,
 } from './middleware/auth.js';
@@ -112,7 +112,7 @@ app.get('/api/health', async (req, res) => {
 
 app.use('/api/auth', authRoutes);
 
-app.use('/api', authenticateToken);
+app.use('/api', authenticateApiRequest);
 app.use('/api', restrictUserAccess);
 
 app.use('/api/pos', posRoutes);
