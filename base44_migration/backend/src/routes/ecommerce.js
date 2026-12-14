@@ -34,6 +34,8 @@ router.post('/checkout', async (req, res) => {
   const pool = req.app.locals.pool;
   const client = await pool.connect();
 
+  let transactionStarted = false;
+
   try {
     if (!req.user?.id) {
       return res.status(401).json({
@@ -45,6 +47,7 @@ router.post('/checkout', async (req, res) => {
       customer_name,
       customer_email,
       customer_phone,
+      customer_company,
       shipping_address,
       shipping_notes,
       shipping_cost = 0,
@@ -109,6 +112,7 @@ router.post('/checkout', async (req, res) => {
     const checkoutItems = Array.from(itemMap.values());
 
     await client.query('BEGIN');
+    transactionStarted = true;
 
     let subtotal = 0;
     const preparedItems = [];
@@ -142,7 +146,7 @@ router.post('/checkout', async (req, res) => {
 
       const warehouse = await resolveWarehouse(client, item.warehouse_id);
 
-      // Lock the warehouse inventory row.
+      // Lock warehouse inventory row.
       const inventoryResult = await client.query(
         `
         SELECT quantity
@@ -206,7 +210,6 @@ router.post('/checkout', async (req, res) => {
         unit_price: unitPrice,
         line_total: lineTotal,
         warehouse_id: warehouse.id,
-        warehouse_name: warehouse.name,
       });
     }
 
@@ -221,6 +224,9 @@ router.post('/checkout', async (req, res) => {
 
     const primaryWarehouse = preparedItems[0];
 
+    // IMPORTANT:
+    // Use total_amount, customer_company and notes.
+    // Do not insert warehouse_name or shipping_notes.
     await client.query(
       `
       INSERT INTO ecommerce_orders (
@@ -230,29 +236,30 @@ router.post('/checkout', async (req, res) => {
         customer_name,
         customer_email,
         customer_phone,
+        customer_company,
         order_status,
         payment_status,
         subtotal,
         shipping_cost,
         discount,
-        total,
+        total_amount,
         currency,
         shipping_address,
-        shipping_notes,
         warehouse_id,
-        warehouse_name,
         reservation_expires_at,
+        notes,
         created_date,
         updated_date
       )
       VALUES (
-        $1, $2, $3, $4, $5, $6,
+        $1, $2, $3, $4, $5, $6, $7,
         'pending',
         'pending',
-        $7, $8, $9, $10,
+        $8, $9, $10, $11,
         'IDR',
-        $11, $12, $13, $14,
+        $12, $13,
         NOW() + INTERVAL '${RESERVATION_MINUTES} minutes',
+        $14,
         NOW(),
         NOW()
       )
@@ -264,17 +271,18 @@ router.post('/checkout', async (req, res) => {
         customer_name,
         customer_email,
         customer_phone,
+        customer_company || null,
         subtotal,
         shippingAmount,
         discountAmount,
         total,
         JSON.stringify(shipping_address),
-        shipping_notes || null,
         primaryWarehouse.warehouse_id,
-        primaryWarehouse.warehouse_name,
+        shipping_notes || null,
       ]
     );
 
+    // Create order items and stock reservations.
     for (const item of preparedItems) {
       await client.query(
         `
@@ -291,7 +299,9 @@ router.post('/checkout', async (req, res) => {
           line_total,
           created_date
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+        VALUES (
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW()
+        )
         `,
         [
           randomUUID(),
@@ -341,6 +351,7 @@ router.post('/checkout', async (req, res) => {
     }
 
     await client.query('COMMIT');
+    transactionStarted = false;
 
     return res.status(201).json({
       success: true,
@@ -359,7 +370,9 @@ router.post('/checkout', async (req, res) => {
       },
     });
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (transactionStarted) {
+      await client.query('ROLLBACK');
+    }
 
     console.error('Ecommerce checkout error:', error);
 
@@ -488,8 +501,11 @@ router.post(
     const pool = req.app.locals.pool;
     const client = await pool.connect();
 
+    let transactionStarted = false;
+
     try {
       await client.query('BEGIN');
+      transactionStarted = true;
 
       const orderResult = await client.query(
         `
@@ -513,7 +529,8 @@ router.post(
 
       if (
         order.order_status === 'cancelled' ||
-        order.reservation_expires_at <= new Date()
+        !order.reservation_expires_at ||
+        new Date(order.reservation_expires_at) <= new Date()
       ) {
         throw new Error('Order reservation has expired or was cancelled');
       }
@@ -652,6 +669,7 @@ router.post(
         );
       }
 
+      // Use the existing notes column instead of payment_notes.
       await client.query(
         `
         UPDATE ecommerce_orders
@@ -659,7 +677,11 @@ router.post(
           payment_status = 'paid',
           order_status = 'processing',
           paid_at = NOW(),
-          payment_notes = $2,
+          notes = CONCAT_WS(
+            E'\\n',
+            NULLIF(notes, ''),
+            $2
+          ),
           updated_date = NOW()
         WHERE id = $1
         `,
@@ -670,6 +692,7 @@ router.post(
       );
 
       await client.query('COMMIT');
+      transactionStarted = false;
 
       return res.json({
         success: true,
@@ -678,7 +701,9 @@ router.post(
         order_number: order.order_number,
       });
     } catch (error) {
-      await client.query('ROLLBACK');
+      if (transactionStarted) {
+        await client.query('ROLLBACK');
+      }
 
       console.error('Confirm payment error:', error);
 
@@ -700,8 +725,11 @@ router.post('/admin/orders/:id/cancel', requireAdmin, async (req, res) => {
   const pool = req.app.locals.pool;
   const client = await pool.connect();
 
+  let transactionStarted = false;
+
   try {
     await client.query('BEGIN');
+    transactionStarted = true;
 
     const orderResult = await client.query(
       `
@@ -727,6 +755,7 @@ router.post('/admin/orders/:id/cancel', requireAdmin, async (req, res) => {
       throw new Error('Order is already cancelled');
     }
 
+    // Release active reservations.
     await client.query(
       `
         UPDATE ecommerce_reservations
@@ -739,27 +768,34 @@ router.post('/admin/orders/:id/cancel', requireAdmin, async (req, res) => {
       [order.id]
     );
 
+    // Use existing notes column instead of cancelled_at.
     await client.query(
       `
         UPDATE ecommerce_orders
         SET
           order_status = 'cancelled',
-          cancelled_at = NOW(),
           updated_date = NOW(),
-          notes = $2
+          notes = CONCAT_WS(
+            E'\\n',
+            NULLIF(notes, ''),
+            $2
+          )
         WHERE id = $1
         `,
       [order.id, req.body.notes || 'Order cancelled by administrator']
     );
 
     await client.query('COMMIT');
+    transactionStarted = false;
 
     return res.json({
       success: true,
       message: 'Order cancelled and stock reservation released',
     });
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (transactionStarted) {
+      await client.query('ROLLBACK');
+    }
 
     console.error('Cancel order error:', error);
 
