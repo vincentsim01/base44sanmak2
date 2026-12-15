@@ -162,12 +162,9 @@ router.post(
       const givenNames = nameParts.shift() || 'Customer';
       const surname = nameParts.join(' ');
 
-      const customerReference = `cust${String(
-        order.customer_user_id || order.customer_email
-      ).replace(/[^a-zA-Z0-9]/g, '')}`.slice(0, 64);
-
       const customer = {
-        reference_id: customerReference || `cust${order.id.replace(/-/g, '')}`,
+        // Generate a unique reference for every customer creation attempt.
+        reference_id: `sanmak-${order.id}-${randomUUID()}`.slice(0, 64),
         type: 'INDIVIDUAL',
         email: order.customer_email,
         individual_detail: {
@@ -175,6 +172,16 @@ router.post(
           ...(surname ? { surname } : {}),
         },
       };
+
+      // const customer = {
+      //   reference_id: customerReference || `cust${order.id.replace(/-/g, '')}`,
+      //   type: 'INDIVIDUAL',
+      //   email: order.customer_email,
+      //   individual_detail: {
+      //     given_names: givenNames,
+      //     ...(surname ? { surname } : {}),
+      //   },
+      // };
 
       const mobileNumber = normalizePhoneNumber(order.customer_phone);
 
