@@ -2,9 +2,27 @@ import express from 'express';
 
 const router = express.Router();
 
-// Biteship configuration
 const BITESHIP_API_URL = 'https://api.biteship.com/v1';
+const FIXED_SHIPPING_COST = 30000;
 const COURIERS = 'jne,sicepat,jnt,anteraja,tiki,pos';
+
+function fixedShippingResponse() {
+  return {
+    success: true,
+    fallback: true,
+    message: 'Biteship unavailable. Fixed shipping fee applied.',
+    pricing: [
+      {
+        courier_code: 'fixed',
+        courier_service_code: 'fixed',
+        courier_name: 'Sanmak',
+        courier_service_name: 'Fixed Shipping Fee',
+        price: FIXED_SHIPPING_COST,
+        duration: 'Estimated separately',
+      },
+    ],
+  };
+}
 
 router.post('/rates', async (req, res) => {
   try {
@@ -12,36 +30,19 @@ router.post('/rates', async (req, res) => {
 
     const { destination_postal_code, items } = req.body;
 
-    // Check Biteship configuration
-    if (!process.env.BITESHIP_API_KEY) {
-      return res.status(500).json({
-        success: false,
-        message: 'Biteship API key is not configured.',
-      });
-    }
-
     const originPostalCode = String(
       process.env.ORIGIN_POSTAL_CODE || ''
     ).trim();
 
-    if (!/^\d{5}$/.test(originPostalCode)) {
-      return res.status(500).json({
-        success: false,
-        message: 'Invalid warehouse postal code configuration.',
-      });
-    }
+    const apiKey = process.env.BITESHIP_API_KEY;
 
-    // Validate destination postal code
-    const destination = String(destination_postal_code || '').trim();
-
-    if (!/^\d{5}$/.test(destination)) {
+    if (!/^\d{5}$/.test(String(destination_postal_code || ''))) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide a valid 5-digit destination postal code.',
+        message: 'Please enter a valid 5-digit destination postal code.',
       });
     }
 
-    // Validate cart
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
         success: false,
@@ -49,8 +50,16 @@ router.post('/rates', async (req, res) => {
       });
     }
 
-    // Validate and consolidate cart items
-    const itemMap = new Map();
+    // If Biteship is not configured, use fixed shipping.
+    if (!apiKey || !/^\d{5}$/.test(originPostalCode)) {
+      return res.json(fixedShippingResponse());
+    }
+
+    if (!pool) {
+      return res.json(fixedShippingResponse());
+    }
+
+    const consolidated = new Map();
 
     for (const item of items) {
       const variantId = String(item.variant_id || '').trim();
@@ -59,29 +68,31 @@ router.post('/rates', async (req, res) => {
       if (!variantId || !Number.isInteger(quantity) || quantity <= 0) {
         return res.status(400).json({
           success: false,
-          message: 'Invalid product variant or quantity.',
+          message: 'Invalid cart item.',
         });
       }
 
-      itemMap.set(variantId, (itemMap.get(variantId) || 0) + quantity);
+      consolidated.set(
+        variantId,
+        (consolidated.get(variantId) || 0) + quantity
+      );
     }
 
-    const variantIds = Array.from(itemMap.keys());
+    const variantIds = [...consolidated.keys()];
 
-    // Retrieve actual product details from Neon
     const result = await pool.query(
       `
-      SELECT
-        pv.id,
-        pv.sku,
-        pv.color,
-        pv.shipping_weight_grams,
-        COALESCE(pv.unit_price, p.unit_price, 0) AS unit_price,
-        p.name AS product_name
-      FROM product_variants pv
-      JOIN products p ON p.id = pv.product_id
-      WHERE pv.id = ANY($1::text[])
-        AND pv.archived_at IS NULL
+        SELECT
+          pv.id,
+          pv.sku,
+          pv.color,
+          pv.shipping_weight_grams,
+          COALESCE(pv.unit_price, p.unit_price, 0) AS unit_price,
+          p.name AS product_name
+        FROM product_variants pv
+        JOIN products p ON p.id = pv.product_id
+        WHERE pv.id = ANY($1::text[])
+          AND pv.archived_at IS NULL
       `,
       [variantIds]
     );
@@ -93,15 +104,14 @@ router.post('/rates', async (req, res) => {
       });
     }
 
-    // Prepare Biteship parcel items
-    const shippingItems = result.rows.map((variant) => {
-      const quantity = itemMap.get(variant.id);
+    const biteshipItems = result.rows.map((variant) => {
+      const quantity = consolidated.get(variant.id);
       const weight = Number(variant.shipping_weight_grams);
       const value = Number(variant.unit_price);
 
       if (!Number.isFinite(weight) || weight <= 0) {
         throw new Error(
-          `Shipping weight is missing for ${variant.product_name} (${variant.color || variant.sku}).`
+          `Shipping weight is missing for ${variant.product_name}.`
         );
       }
 
@@ -110,57 +120,53 @@ router.post('/rates', async (req, res) => {
       }
 
       return {
-        name: String(variant.product_name).slice(0, 100),
-        description: String(
-          variant.color || variant.sku || variant.product_name
-        ).slice(0, 200),
+        name: variant.product_name,
+        description: variant.color || variant.sku || '',
         value: Math.round(value),
         quantity,
-        weight: Math.ceil(weight),
+        weight: Math.round(weight),
       };
     });
 
-    // Request shipping rates from Biteship
-    const response = await fetch(`${BITESHIP_API_URL}/rates/couriers`, {
-      method: 'POST',
-      headers: {
-        Authorization: process.env.BITESHIP_API_KEY,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        origin_postal_code: Number(originPostalCode),
-        destination_postal_code: Number(destination),
-        couriers: COURIERS,
-        items: shippingItems,
-      }),
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      console.error('Biteship shipping error:', data);
-
-      return res.status(response.status).json({
-        success: false,
-        message:
-          data.message || data.error || 'Unable to calculate shipping rates.',
+    try {
+      const response = await fetch(`${BITESHIP_API_URL}/rates/couriers`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          origin_postal_code: Number(originPostalCode),
+          destination_postal_code: Number(destination_postal_code),
+          couriers: COURIERS,
+          items: biteshipItems,
+        }),
       });
+
+      const data = await response.json();
+
+      if (
+        !response.ok ||
+        !Array.isArray(data.pricing) ||
+        data.pricing.length === 0
+      ) {
+        console.error('Biteship rates unavailable:', data);
+        return res.json(fixedShippingResponse());
+      }
+
+      return res.json({
+        success: true,
+        fallback: false,
+        pricing: data.pricing,
+      });
+    } catch (biteshipError) {
+      console.error('Biteship request failed:', biteshipError);
+      return res.json(fixedShippingResponse());
     }
-
-    // Return courier services
-    return res.json({
-      success: true,
-      origin: data.origin,
-      destination: data.destination,
-      pricing: data.pricing || [],
-    });
   } catch (error) {
-    console.error('Shipping calculation error:', error);
+    console.error('Shipping rates error:', error);
 
-    return res.status(500).json({
-      success: false,
-      message: error.message || 'Internal shipping error.',
-    });
+    return res.json(fixedShippingResponse());
   }
 });
 

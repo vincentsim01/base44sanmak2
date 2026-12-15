@@ -12,6 +12,9 @@ import { requireAdmin } from '../middleware/auth.js';
 const router = express.Router();
 
 const RESERVATION_MINUTES = 30;
+const FIXED_SHIPPING_COST = 30000;
+const BITESHIP_API_URL = 'https://api.biteship.com/v1';
+const COURIERS = 'jne,sicepat,jnt,anteraja,tiki,pos';
 
 // --------------------------------------------------
 // HELPER: GENERATE ORDER NUMBER
@@ -23,6 +26,123 @@ const generateOrderNumber = () => {
   const randomPart = Math.floor(100000 + Math.random() * 900000);
 
   return `SAN-${datePart}-${randomPart}`;
+};
+
+// --------------------------------------------------
+// HELPER: GET SHIPPING RATE
+// --------------------------------------------------
+
+const getShippingRate = async ({
+  courier_code,
+  courier_service_code,
+  destinationPostalCode,
+  preparedItems,
+}) => {
+  // Customer selected fixed shipping.
+  if (
+    String(courier_code).toLowerCase() === 'fixed' &&
+    String(courier_service_code).toLowerCase() === 'fixed'
+  ) {
+    return {
+      fallback: true,
+      amount: FIXED_SHIPPING_COST,
+      provider: 'fixed',
+      courier_code: 'fixed',
+      courier_service_code: 'fixed',
+      courier_name: 'Sanmak',
+      courier_service_name: 'Fixed Shipping Fee',
+      duration: 'Estimated separately',
+    };
+  }
+
+  const apiKey = process.env.BITESHIP_API_KEY;
+  const originPostalCode = String(process.env.ORIGIN_POSTAL_CODE || '').trim();
+
+  // Missing configuration: use fixed shipping.
+  if (!apiKey || !/^\d{5}$/.test(originPostalCode)) {
+    return {
+      fallback: true,
+      amount: FIXED_SHIPPING_COST,
+      provider: 'fixed',
+      courier_code: 'fixed',
+      courier_service_code: 'fixed',
+      courier_name: 'Sanmak',
+      courier_service_name: 'Fixed Shipping Fee',
+      duration: 'Estimated separately',
+    };
+  }
+
+  try {
+    const response = await fetch(`${BITESHIP_API_URL}/rates/couriers`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        origin_postal_code: Number(originPostalCode),
+        destination_postal_code: Number(destinationPostalCode),
+        couriers: COURIERS,
+        items: preparedItems.map((item) => ({
+          name: item.product_name,
+          description: item.color || item.sku || item.product_name,
+          value: Math.round(item.unit_price),
+          weight: Math.ceil(item.weight),
+          quantity: item.quantity,
+        })),
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !Array.isArray(data.pricing)) {
+      console.error('Biteship error:', data);
+      throw new Error('Biteship rates unavailable');
+    }
+
+    const selectedRate = data.pricing.find(
+      (rate) =>
+        String(rate.courier_code).toLowerCase() ===
+          String(courier_code).toLowerCase() &&
+        String(rate.courier_service_code).toLowerCase() ===
+          String(courier_service_code).toLowerCase()
+    );
+
+    if (!selectedRate) {
+      throw new Error('Selected Biteship courier unavailable');
+    }
+
+    const amount = Number(selectedRate.price);
+
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw new Error('Invalid Biteship shipping price');
+    }
+
+    return {
+      fallback: false,
+      amount,
+      provider: 'biteship',
+      courier_code: selectedRate.courier_code,
+      courier_service_code: selectedRate.courier_service_code,
+      courier_name: selectedRate.courier_name,
+      courier_service_name: selectedRate.courier_service_name,
+      duration: selectedRate.duration,
+      quote: selectedRate,
+    };
+  } catch (error) {
+    console.error('Biteship unavailable. Using fixed shipping:', error.message);
+
+    return {
+      fallback: true,
+      amount: FIXED_SHIPPING_COST,
+      provider: 'fixed',
+      courier_code: 'fixed',
+      courier_service_code: 'fixed',
+      courier_name: 'Sanmak',
+      courier_service_name: 'Fixed Shipping Fee',
+      duration: 'Estimated separately',
+    };
+  }
 };
 
 // --------------------------------------------------
@@ -69,7 +189,7 @@ router.post('/checkout', async (req, res) => {
     ) {
       return res.status(400).json({
         message:
-          'Please complete your checkout information and select a courier.',
+          'Please complete your checkout information and select a shipping option.',
       });
     }
 
@@ -78,12 +198,6 @@ router.post('/checkout', async (req, res) => {
     if (!/^\d{5}$/.test(destinationPostalCode)) {
       return res.status(400).json({
         message: 'Invalid destination postal code.',
-      });
-    }
-
-    if (!process.env.BITESHIP_API_KEY || !process.env.ORIGIN_POSTAL_CODE) {
-      return res.status(500).json({
-        message: 'Shipping service is not configured.',
       });
     }
 
@@ -131,7 +245,6 @@ router.post('/checkout', async (req, res) => {
     const preparedItems = [];
 
     for (const item of checkoutItems) {
-      // Lock variant and retrieve authoritative product information.
       const variantResult = await client.query(
         `
         SELECT
@@ -160,7 +273,6 @@ router.post('/checkout', async (req, res) => {
 
       const warehouse = await resolveWarehouse(client, item.warehouse_id);
 
-      // Lock warehouse inventory row.
       const inventoryResult = await client.query(
         `
         SELECT quantity
@@ -176,7 +288,6 @@ router.post('/checkout', async (req, res) => {
         ? Number(inventoryResult.rows[0].quantity)
         : 0;
 
-      // Count active reservations that have not expired.
       const reservationResult = await client.query(
         `
         SELECT COALESCE(SUM(quantity), 0) AS reserved_quantity
@@ -197,10 +308,7 @@ router.post('/checkout', async (req, res) => {
 
       if (item.quantity > availableQuantity) {
         throw new Error(
-          `Insufficient stock for ${variant.product_name} (${variant.color || variant.sku}). Available: ${Math.max(
-            availableQuantity,
-            0
-          )}`
+          `Insufficient stock for ${variant.product_name} (${variant.color || variant.sku}). Available: ${Math.max(availableQuantity, 0)}`
         );
       }
 
@@ -239,70 +347,21 @@ router.post('/checkout', async (req, res) => {
       throw new Error('Discount cannot exceed the subtotal.');
     }
 
-    // Verify the selected courier and shipping fee with Biteship.
-    // The browser-supplied shipping_cost is deliberately ignored.
-    const biteshipResponse = await fetch(
-      'https://api.biteship.com/v1/rates/couriers',
-      {
-        method: 'POST',
-        headers: {
-          Authorization: process.env.BITESHIP_API_KEY,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          origin_postal_code: Number(process.env.ORIGIN_POSTAL_CODE),
-          destination_postal_code: Number(destinationPostalCode),
-          couriers: 'jne,sicepat,jnt,anteraja,tiki,pos',
-          items: preparedItems.map((item) => ({
-            name: item.product_name,
-            description: item.color || item.sku || item.product_name,
-            value: Math.round(item.unit_price),
-            weight: Math.ceil(item.weight),
-            quantity: item.quantity,
-          })),
-        }),
-      }
-    );
+    // Calculate shipping. Biteship failure automatically uses Rp30,000.
+    const shipping = await getShippingRate({
+      courier_code,
+      courier_service_code,
+      destinationPostalCode,
+      preparedItems,
+    });
 
-    const biteshipData = await biteshipResponse.json();
-
-    if (!biteshipResponse.ok) {
-      console.error('Biteship checkout verification error:', biteshipData);
-
-      throw new Error(
-        biteshipData.error ||
-          biteshipData.message ||
-          'Unable to verify shipping rate with Biteship.'
-      );
-    }
-
-    const selectedRate = (biteshipData.pricing || []).find(
-      (rate) =>
-        String(rate.courier_code).toLowerCase() ===
-          String(courier_code).toLowerCase() &&
-        String(rate.courier_service_code).toLowerCase() ===
-          String(courier_service_code).toLowerCase()
-    );
-
-    if (!selectedRate) {
-      throw new Error(
-        'The selected courier service is no longer available. Please calculate shipping again.'
-      );
-    }
-
-    const shippingAmount = Number(selectedRate.price);
-
-    if (!Number.isFinite(shippingAmount) || shippingAmount < 0) {
-      throw new Error('Invalid shipping price returned by Biteship.');
-    }
-
+    const shippingAmount = shipping.amount;
     const total = subtotal + shippingAmount - discountAmount;
 
     const orderId = randomUUID();
     const orderNumber = generateOrderNumber();
     const primaryWarehouse = preparedItems[0];
 
-    // Save order and verified courier information.
     await client.query(
       `
       INSERT INTO ecommerce_orders (
@@ -358,10 +417,10 @@ router.post('/checkout', async (req, res) => {
         discountAmount,
         total,
         JSON.stringify(shipping_address),
-        'biteship',
-        selectedRate.courier_code,
-        selectedRate.courier_service_code,
-        JSON.stringify(selectedRate),
+        shipping.provider,
+        shipping.courier_code,
+        shipping.courier_service_code,
+        JSON.stringify(shipping.quote || shipping),
         primaryWarehouse.warehouse_id,
         shipping_notes || null,
       ]
@@ -448,12 +507,13 @@ router.post('/checkout', async (req, res) => {
         payment_status: 'pending',
         subtotal,
         shipping_cost: shippingAmount,
-        shipping_provider: 'biteship',
-        courier_company: selectedRate.courier_code,
-        courier_type: selectedRate.courier_service_code,
-        courier_name: selectedRate.courier_name,
-        courier_service_name: selectedRate.courier_service_name,
-        shipping_duration: selectedRate.duration,
+        shipping_provider: shipping.provider,
+        courier_company: shipping.courier_code,
+        courier_type: shipping.courier_service_code,
+        courier_name: shipping.courier_name,
+        courier_service_name: shipping.courier_service_name,
+        shipping_duration: shipping.duration,
+        shipping_fallback: shipping.fallback,
         discount: discountAmount,
         total,
         currency: 'IDR',
@@ -478,7 +538,6 @@ router.post('/checkout', async (req, res) => {
 
 // --------------------------------------------------
 // CUSTOMER: MY ORDERS
-// GET /api/ecommerce/my-orders
 // --------------------------------------------------
 
 router.get('/my-orders', async (req, res) => {
@@ -507,7 +566,6 @@ router.get('/my-orders', async (req, res) => {
 
 // --------------------------------------------------
 // CUSTOMER: ORDER DETAILS
-// GET /api/ecommerce/orders/:id
 // --------------------------------------------------
 
 router.get('/orders/:id', async (req, res) => {
@@ -556,7 +614,6 @@ router.get('/orders/:id', async (req, res) => {
 
 // --------------------------------------------------
 // ADMIN: ALL ORDERS
-// GET /api/ecommerce/admin/orders
 // --------------------------------------------------
 
 router.get('/admin/orders', requireAdmin, async (req, res) => {
@@ -583,7 +640,6 @@ router.get('/admin/orders', requireAdmin, async (req, res) => {
 
 // --------------------------------------------------
 // ADMIN: CONFIRM PAYMENT AND DEDUCT STOCK
-// POST /api/ecommerce/admin/orders/:id/confirm-payment
 // --------------------------------------------------
 
 router.post(
@@ -660,7 +716,6 @@ router.post(
           reservation.warehouse_id
         );
 
-        // Deduct actual stock from the selected warehouse.
         await changeWarehouseStock(client, {
           productId: reservation.product_id,
           variantId: reservation.variant_id,
@@ -668,7 +723,6 @@ router.post(
           delta: -Number(reservation.quantity),
         });
 
-        // Recalculate total variant quantity.
         await client.query(
           `
           UPDATE product_variants
@@ -684,7 +738,6 @@ router.post(
           [reservation.variant_id]
         );
 
-        // Recalculate parent product quantity.
         await client.query(
           `
           UPDATE products
@@ -761,7 +814,6 @@ router.post(
         );
       }
 
-      // Use the existing notes column instead of payment_notes.
       await client.query(
         `
         UPDATE ecommerce_orders
@@ -810,7 +862,6 @@ router.post(
 
 // --------------------------------------------------
 // ADMIN: CANCEL ORDER
-// POST /api/ecommerce/admin/orders/:id/cancel
 // --------------------------------------------------
 
 router.post('/admin/orders/:id/cancel', requireAdmin, async (req, res) => {
@@ -825,11 +876,11 @@ router.post('/admin/orders/:id/cancel', requireAdmin, async (req, res) => {
 
     const orderResult = await client.query(
       `
-        SELECT *
-        FROM ecommerce_orders
-        WHERE id = $1
-        FOR UPDATE
-        `,
+      SELECT *
+      FROM ecommerce_orders
+      WHERE id = $1
+      FOR UPDATE
+      `,
       [req.params.id]
     );
 
@@ -847,33 +898,31 @@ router.post('/admin/orders/:id/cancel', requireAdmin, async (req, res) => {
       throw new Error('Order is already cancelled');
     }
 
-    // Release active reservations.
     await client.query(
       `
-        UPDATE ecommerce_reservations
-        SET
-          reservation_status = 'released',
-          updated_date = NOW()
-        WHERE order_id = $1
-          AND reservation_status = 'active'
-        `,
+      UPDATE ecommerce_reservations
+      SET
+        reservation_status = 'released',
+        updated_date = NOW()
+      WHERE order_id = $1
+        AND reservation_status = 'active'
+      `,
       [order.id]
     );
 
-    // Use existing notes column instead of cancelled_at.
     await client.query(
       `
-        UPDATE ecommerce_orders
-        SET
-          order_status = 'cancelled',
-          updated_date = NOW(),
-          notes = CONCAT_WS(
-            E'\\n',
-            NULLIF(notes, ''),
-            $2
-          )
-        WHERE id = $1
-        `,
+      UPDATE ecommerce_orders
+      SET
+        order_status = 'cancelled',
+        updated_date = NOW(),
+        notes = CONCAT_WS(
+          E'\\n',
+          NULLIF(notes, ''),
+          $2
+        )
+      WHERE id = $1
+      `,
       [order.id, req.body.notes || 'Order cancelled by administrator']
     );
 
