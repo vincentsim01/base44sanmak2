@@ -4,6 +4,7 @@ import cors from 'cors';
 import pg from 'pg';
 import ecommerceRoutes from './routes/ecommerce.js';
 import shippingRoutes from './routes/shipping.js';
+import xenditRoutes from './routes/xendit.js';
 import { randomUUID } from 'node:crypto';
 
 import authRoutes from './routes/auth.js';
@@ -155,8 +156,10 @@ app.get('/api/health', async (req, res) => {
 app.use('/api/auth', authRoutes);
 
 // Public shipping rate calculation.
-// Must be mounted BEFORE the global /api authentication middleware.
 app.use('/api/shipping', shippingRoutes);
+
+// Xendit webhook - must be public (Xendit does not log in).
+app.use('/api/xendit', xenditRoutes);
 
 const isPublicProductRead = (req) => {
   return (
