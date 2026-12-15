@@ -50,7 +50,8 @@ router.post('/checkout', async (req, res) => {
       customer_company,
       shipping_address,
       shipping_notes,
-      shipping_cost = 0,
+      courier_code,
+      courier_service_code,
       discount = 0,
       items,
     } = req.body;
@@ -60,25 +61,37 @@ router.post('/checkout', async (req, res) => {
       !customer_email ||
       !customer_phone ||
       !shipping_address ||
+      !shipping_address.postal_code ||
+      !courier_code ||
+      !courier_service_code ||
       !Array.isArray(items) ||
       items.length === 0
     ) {
       return res.status(400).json({
-        message: 'Please complete your checkout information',
+        message:
+          'Please complete your checkout information and select a courier.',
       });
     }
 
-    const shippingAmount = Number(shipping_cost);
+    const destinationPostalCode = String(shipping_address.postal_code).trim();
+
+    if (!/^\d{5}$/.test(destinationPostalCode)) {
+      return res.status(400).json({
+        message: 'Invalid destination postal code.',
+      });
+    }
+
+    if (!process.env.BITESHIP_API_KEY || !process.env.ORIGIN_POSTAL_CODE) {
+      return res.status(500).json({
+        message: 'Shipping service is not configured.',
+      });
+    }
+
     const discountAmount = Number(discount);
 
-    if (
-      !Number.isFinite(shippingAmount) ||
-      shippingAmount < 0 ||
-      !Number.isFinite(discountAmount) ||
-      discountAmount < 0
-    ) {
+    if (!Number.isFinite(discountAmount) || discountAmount < 0) {
       return res.status(400).json({
-        message: 'Invalid shipping cost or discount',
+        message: 'Invalid discount.',
       });
     }
 
@@ -92,7 +105,7 @@ router.post('/checkout', async (req, res) => {
 
       if (!variantId || !Number.isInteger(quantity) || quantity <= 0) {
         return res.status(400).json({
-          message: 'Invalid product variant or quantity',
+          message: 'Invalid product variant or quantity.',
         });
       }
 
@@ -118,7 +131,7 @@ router.post('/checkout', async (req, res) => {
     const preparedItems = [];
 
     for (const item of checkoutItems) {
-      // Lock variant to prevent simultaneous checkout races.
+      // Lock variant and retrieve authoritative product information.
       const variantResult = await client.query(
         `
         SELECT
@@ -127,6 +140,7 @@ router.post('/checkout', async (req, res) => {
           pv.sku,
           pv.color,
           pv.quantity,
+          pv.shipping_weight_grams,
           COALESCE(pv.unit_price, p.unit_price, 0) AS unit_price,
           p.name AS product_name
         FROM product_variants pv
@@ -139,7 +153,7 @@ router.post('/checkout', async (req, res) => {
       );
 
       if (variantResult.rows.length === 0) {
-        throw new Error(`Product variant ${item.variant_id} was not found`);
+        throw new Error(`Product variant ${item.variant_id} was not found.`);
       }
 
       const variant = variantResult.rows[0];
@@ -191,9 +205,16 @@ router.post('/checkout', async (req, res) => {
       }
 
       const unitPrice = Number(variant.unit_price);
+      const weight = Number(variant.shipping_weight_grams);
 
       if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-        throw new Error(`Invalid price for ${variant.product_name}`);
+        throw new Error(`Invalid price for ${variant.product_name}.`);
+      }
+
+      if (!Number.isFinite(weight) || weight <= 0) {
+        throw new Error(
+          `Shipping weight is missing for ${variant.product_name} (${variant.color || variant.sku}).`
+        );
       }
 
       const lineTotal = unitPrice * item.quantity;
@@ -209,24 +230,79 @@ router.post('/checkout', async (req, res) => {
         quantity: item.quantity,
         unit_price: unitPrice,
         line_total: lineTotal,
+        weight,
         warehouse_id: warehouse.id,
       });
     }
 
     if (discountAmount > subtotal) {
-      throw new Error('Discount cannot exceed the subtotal');
+      throw new Error('Discount cannot exceed the subtotal.');
+    }
+
+    // Verify the selected courier and shipping fee with Biteship.
+    // The browser-supplied shipping_cost is deliberately ignored.
+    const biteshipResponse = await fetch(
+      'https://api.biteship.com/v1/rates/couriers',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: process.env.BITESHIP_API_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          origin_postal_code: Number(process.env.ORIGIN_POSTAL_CODE),
+          destination_postal_code: Number(destinationPostalCode),
+          couriers: 'jne,sicepat,jnt,anteraja,tiki,pos',
+          items: preparedItems.map((item) => ({
+            name: item.product_name,
+            description: item.color || item.sku || item.product_name,
+            value: Math.round(item.unit_price),
+            weight: Math.ceil(item.weight),
+            quantity: item.quantity,
+          })),
+        }),
+      }
+    );
+
+    const biteshipData = await biteshipResponse.json();
+
+    if (!biteshipResponse.ok) {
+      console.error('Biteship checkout verification error:', biteshipData);
+
+      throw new Error(
+        biteshipData.error ||
+          biteshipData.message ||
+          'Unable to verify shipping rate with Biteship.'
+      );
+    }
+
+    const selectedRate = (biteshipData.pricing || []).find(
+      (rate) =>
+        String(rate.courier_code).toLowerCase() ===
+          String(courier_code).toLowerCase() &&
+        String(rate.courier_service_code).toLowerCase() ===
+          String(courier_service_code).toLowerCase()
+    );
+
+    if (!selectedRate) {
+      throw new Error(
+        'The selected courier service is no longer available. Please calculate shipping again.'
+      );
+    }
+
+    const shippingAmount = Number(selectedRate.price);
+
+    if (!Number.isFinite(shippingAmount) || shippingAmount < 0) {
+      throw new Error('Invalid shipping price returned by Biteship.');
     }
 
     const total = subtotal + shippingAmount - discountAmount;
 
     const orderId = randomUUID();
     const orderNumber = generateOrderNumber();
-
     const primaryWarehouse = preparedItems[0];
 
-    // IMPORTANT:
-    // Use total_amount, customer_company and notes.
-    // Do not insert warehouse_name or shipping_notes.
+    // Save order and verified courier information.
     await client.query(
       `
       INSERT INTO ecommerce_orders (
@@ -245,6 +321,10 @@ router.post('/checkout', async (req, res) => {
         total_amount,
         currency,
         shipping_address,
+        shipping_provider,
+        courier_company,
+        courier_type,
+        shipping_quote,
         warehouse_id,
         reservation_expires_at,
         notes,
@@ -257,9 +337,10 @@ router.post('/checkout', async (req, res) => {
         'pending',
         $8, $9, $10, $11,
         'IDR',
-        $12, $13,
+        $12, $13, $14, $15, $16,
+        $17,
         NOW() + INTERVAL '${RESERVATION_MINUTES} minutes',
-        $14,
+        $18,
         NOW(),
         NOW()
       )
@@ -277,6 +358,10 @@ router.post('/checkout', async (req, res) => {
         discountAmount,
         total,
         JSON.stringify(shipping_address),
+        'biteship',
+        selectedRate.courier_code,
+        selectedRate.courier_service_code,
+        JSON.stringify(selectedRate),
         primaryWarehouse.warehouse_id,
         shipping_notes || null,
       ]
@@ -363,6 +448,12 @@ router.post('/checkout', async (req, res) => {
         payment_status: 'pending',
         subtotal,
         shipping_cost: shippingAmount,
+        shipping_provider: 'biteship',
+        courier_company: selectedRate.courier_code,
+        courier_type: selectedRate.courier_service_code,
+        courier_name: selectedRate.courier_name,
+        courier_service_name: selectedRate.courier_service_name,
+        shipping_duration: selectedRate.duration,
         discount: discountAmount,
         total,
         currency: 'IDR',
@@ -377,7 +468,8 @@ router.post('/checkout', async (req, res) => {
     console.error('Ecommerce checkout error:', error);
 
     return res.status(400).json({
-      message: error.message || 'Checkout failed',
+      success: false,
+      message: error.message || 'Checkout failed.',
     });
   } finally {
     client.release();
