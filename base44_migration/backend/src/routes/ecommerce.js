@@ -537,6 +537,256 @@ router.post('/checkout', async (req, res) => {
 });
 
 // --------------------------------------------------
+// CUSTOMER: DUMMY PAYMENT (TESTING ONLY)
+// POST /api/ecommerce/test-payment/:orderId
+// --------------------------------------------------
+
+router.post('/test-payment/:orderId', async (req, res) => {
+  if (process.env.ENABLE_DUMMY_PAYMENT !== 'true') {
+    return res.status(403).json({
+      success: false,
+      message: 'Dummy payments are disabled.',
+    });
+  }
+
+  const pool = req.app.locals.pool;
+  const client = await pool.connect();
+
+  let transactionStarted = false;
+
+  try {
+    if (!req.user?.id) {
+      return res.status(401).json({
+        success: false,
+        message: 'Please log in before making a test payment.',
+      });
+    }
+
+    await client.query('BEGIN');
+    transactionStarted = true;
+
+    // Only allow the customer who owns this order to pay it.
+    const orderResult = await client.query(
+      `
+      SELECT *
+      FROM ecommerce_orders
+      WHERE id = $1
+        AND customer_user_id = $2
+      FOR UPDATE
+      `,
+      [req.params.orderId, req.user.id]
+    );
+
+    if (orderResult.rows.length === 0) {
+      throw new Error('Order not found.');
+    }
+
+    const order = orderResult.rows[0];
+
+    if (order.payment_status === 'paid' || order.order_status !== 'pending') {
+      throw new Error('This order is not available for test payment.');
+    }
+
+    if (
+      !order.reservation_expires_at ||
+      new Date(order.reservation_expires_at) <= new Date()
+    ) {
+      throw new Error('Order reservation has expired. Please checkout again.');
+    }
+
+    // Lock and validate every reservation.
+    const reservationsResult = await client.query(
+      `
+      SELECT *
+      FROM ecommerce_reservations
+      WHERE order_id = $1
+      FOR UPDATE
+      `,
+      [order.id]
+    );
+
+    const reservations = reservationsResult.rows;
+
+    const reservationsAreValid =
+      reservations.length > 0 &&
+      reservations.every(
+        (reservation) =>
+          reservation.reservation_status === 'active' &&
+          new Date(reservation.expires_at) > new Date()
+      );
+
+    if (!reservationsAreValid) {
+      throw new Error(
+        'Stock reservations are missing or expired. Please create a new order.'
+      );
+    }
+
+    const itemsResult = await client.query(
+      `
+      SELECT *
+      FROM ecommerce_order_items
+      WHERE order_id = $1
+      `,
+      [order.id]
+    );
+
+    // Deduct stock from the exact warehouse reserved at checkout.
+    for (const reservation of reservations) {
+      const warehouse = await resolveWarehouse(
+        client,
+        reservation.warehouse_id
+      );
+
+      await changeWarehouseStock(client, {
+        productId: reservation.product_id,
+        variantId: reservation.variant_id,
+        warehouse,
+        delta: -Number(reservation.quantity),
+      });
+
+      // Refresh aggregate variant quantity.
+      await client.query(
+        `
+        UPDATE product_variants
+        SET
+          quantity = COALESCE((
+            SELECT SUM(quantity)
+            FROM product_inventory
+            WHERE variant_id = $1
+          ), 0),
+          updated_date = NOW()
+        WHERE id = $1
+        `,
+        [reservation.variant_id]
+      );
+
+      // Refresh aggregate product quantity.
+      await client.query(
+        `
+        UPDATE products
+        SET
+          quantity = COALESCE((
+            SELECT SUM(quantity)
+            FROM product_variants
+            WHERE product_id = $1
+          ), 0),
+          updated_date = NOW()
+        WHERE id = $1
+        `,
+        [reservation.product_id]
+      );
+
+      const matchingItem = itemsResult.rows.find(
+        (item) => item.variant_id === reservation.variant_id
+      );
+
+      // Record the test sale in stock movements.
+      await client.query(
+        `
+        INSERT INTO stock_movements (
+          id,
+          product_id,
+          variant_id,
+          product_name,
+          type,
+          quantity,
+          reference,
+          customer_name,
+          sale_price,
+          purpose,
+          notes,
+          created_by_id,
+          warehouse_id,
+          warehouse_name,
+          created_date,
+          updated_date
+        )
+        VALUES (
+          $1, $2, $3, $4,
+          'outbound',
+          $5, $6, $7, $8,
+          'sale',
+          $9, $10, $11, $12,
+          NOW(), NOW()
+        )
+        `,
+        [
+          randomUUID(),
+          reservation.product_id,
+          reservation.variant_id,
+          matchingItem?.product_name || 'Online test order',
+          -Number(reservation.quantity),
+          order.order_number,
+          order.customer_name,
+          matchingItem?.unit_price || 0,
+          `DUMMY TEST PAYMENT - ${order.order_number}`,
+          req.user.id,
+          warehouse.id,
+          warehouse.name,
+        ]
+      );
+
+      // Consume the reservation so it cannot be used again.
+      await client.query(
+        `
+        UPDATE ecommerce_reservations
+        SET
+          reservation_status = 'consumed',
+          updated_date = NOW()
+        WHERE id = $1
+        `,
+        [reservation.id]
+      );
+    }
+
+    // Mark the order as paid using the dummy payment method.
+    await client.query(
+      `
+      UPDATE ecommerce_orders
+      SET
+        payment_status = 'paid',
+        order_status = 'processing',
+        paid_at = NOW(),
+        notes = CONCAT_WS(
+          E'\\n',
+          NULLIF(notes, ''),
+          'DUMMY TEST PAYMENT - No real money was transferred.'
+        ),
+        updated_date = NOW()
+      WHERE id = $1
+      `,
+      [order.id]
+    );
+
+    await client.query('COMMIT');
+    transactionStarted = false;
+
+    return res.json({
+      success: true,
+      message: 'Dummy payment successful. Stock deducted.',
+      order_id: order.id,
+      order_number: order.order_number,
+      payment_status: 'paid',
+      order_status: 'processing',
+      payment_method: 'dummy',
+    });
+  } catch (error) {
+    if (transactionStarted) {
+      await client.query('ROLLBACK');
+    }
+
+    console.error('Dummy payment error:', error);
+
+    return res.status(400).json({
+      success: false,
+      message: error.message || 'Dummy payment failed.',
+    });
+  } finally {
+    client.release();
+  }
+});
+
+// --------------------------------------------------
 // CUSTOMER: MY ORDERS
 // --------------------------------------------------
 
