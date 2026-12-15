@@ -1,5 +1,4 @@
-
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from 'react';
 
 import {
   Search,
@@ -12,159 +11,166 @@ import {
   Package,
   X,
   Palette,
-} from "lucide-react";
+} from 'lucide-react';
 
-import { apiRequest } from "@/api/neonClient";
-import { useAuth } from "@/lib/AuthContext";
-import { formatRupiah, printPosReceipt, validateReceipt } from "@/components/documents/PosReceipt";
+import { apiRequest } from '@/api/neonClient';
+import { useAuth } from '@/lib/AuthContext';
+import {
+  formatRupiah,
+  printPosReceipt,
+  validateReceipt,
+} from '@/components/documents/PosReceipt';
 import WarehouseSelect, {
   useWarehouses,
   warehouseQuantity,
-} from "@/components/products/WarehouseSelect";
+} from '@/components/products/WarehouseSelect';
 
 export function getDefaultPosWarehouse(warehouses) {
-  const active = warehouses.filter((warehouse) => warehouse.is_active !== false);
-  const findByName = (name) => active.find((warehouse) => warehouse.name?.trim().toLowerCase() === name);
-  return findByName("front shop")?.id || findByName("main warehouse")?.id || "";
+  const active = warehouses.filter(
+    (warehouse) => warehouse.is_active !== false
+  );
+
+  const findByName = (name) =>
+    active.find((warehouse) => warehouse.name?.trim().toLowerCase() === name);
+
+  return findByName('front shop')?.id || findByName('main warehouse')?.id || '';
 }
 
-// Supports API responses containing products and nested variants.
 function getProductList(response) {
   if (Array.isArray(response)) return response;
-  if (Array.isArray(response.data)) return response.data;
-  if (Array.isArray(response.products)) return response.products;
-  if (Array.isArray(response.rows)) return response.rows;
+  if (Array.isArray(response?.data)) return response.data;
+  if (Array.isArray(response?.products)) return response.products;
+  if (Array.isArray(response?.rows)) return response.rows;
   return [];
 }
-
-// Convert parent products into individual sellable color variants.
 
 function getSellableProducts(products, warehouseId) {
   return products.flatMap((product) => {
     const variants = Array.isArray(product.variants)
-      ? product.variants
+      ? product.variants.filter(
+          (variant) =>
+            variant.archived_at == null && variant.status !== 'deleted'
+        )
       : [];
 
-    // CASE 1: Product has variants
-    // Display every variant as a separate POS item.
     if (variants.length > 0) {
       return variants.map((variant) => ({
         cart_key: `variant-${variant.id}`,
 
-        product_id: product.id,
-        variant_id: variant.id,
+        product_id: String(product.id),
+        variant_id: String(variant.id),
 
-        name: product.name || "Unnamed Product",
-        color: variant.color || "Default",
+        name: product.name || 'Unnamed Product',
+        color: variant.color || 'Default',
 
-        sku: variant.sku || product.sku || "",
+        sku: variant.sku || product.sku || '',
 
-        unit_price:
-          Number(variant.unit_price ?? product.unit_price) || 0,
+        unit_price: Number(variant.unit_price ?? product.unit_price) || 0,
 
-        quantity:
-          warehouseQuantity(variant, warehouseId),
+        quantity: Number(warehouseQuantity(variant, warehouseId)) || 0,
 
-        image_url:
-          variant.image_url || product.image_url || "",
+        image_url: variant.image_url || product.image_url || '',
 
-        category: product.category || "",
-        brand: product.brand || "",
+        category: product.category || '',
+        brand: product.brand || '',
 
-        status: variant.status || product.status || "active",
+        status: variant.status || product.status || 'active',
       }));
     }
 
-    // CASE 2: Product has NO variants
-    // Display the original product as one POS item.
     return [
       {
         cart_key: `product-${product.id}`,
 
-        product_id: product.id,
+        product_id: String(product.id),
         variant_id: null,
 
-        name: product.name || "Unnamed Product",
-        color: "Default",
+        name: product.name || 'Unnamed Product',
+        color: 'Default',
 
-        sku: product.sku || "",
+        sku: product.sku || '',
 
         unit_price: Number(product.unit_price) || 0,
 
         quantity: Number(product.quantity) || 0,
 
-        image_url: product.image_url || "",
+        image_url: product.image_url || '',
 
-        category: product.category || "",
-        brand: product.brand || "",
+        category: product.category || '',
+        brand: product.brand || '',
 
-        status: product.status || "active",
+        status: product.status || 'active',
       },
     ];
   });
 }
 
-
 export default function POS() {
   const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
+  const isAdmin = user?.role === 'admin';
 
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
 
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('All');
 
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [checkingOut, setCheckingOut] = useState(false);
 
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [lastReceipt, setLastReceipt] = useState(/** @type {import("@/components/documents/PosReceipt").PosSale | null} */ (null));
-  const [receiptError, setReceiptError] = useState("");
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
-  const [customerName, setCustomerName] =
-    useState("Walk-in Customer");
+  const [lastReceipt, setLastReceipt] = useState(null);
+  const [receiptError, setReceiptError] = useState('');
 
-  const [paymentMethod, setPaymentMethod] =
-    useState("cash");
+  const [customerName, setCustomerName] = useState('Walk-in Customer');
+  const [paymentMethod, setPaymentMethod] = useState('cash');
 
-  const [amountPaid, setAmountPaid] = useState("");
-  const [discount, setDiscount] = useState("0");
+  const [amountPaid, setAmountPaid] = useState('');
+  const [discount, setDiscount] = useState('0');
 
-  // Selected product and color
   const [selectedProduct, setSelectedProduct] = useState(null);
 
-  const [warehouseId, setWarehouseId] = useState("");
+  const [warehouseId, setWarehouseId] = useState('');
+
   const warehousesQuery = useWarehouses();
-  const warehouseReady = warehousesQuery.isSuccess && (warehousesQuery.data || []).some(
-    (warehouse) => warehouse.id === warehouseId && warehouse.is_active !== false
-  );
+
+  const warehouseReady =
+    warehousesQuery.isSuccess &&
+    (warehousesQuery.data || []).some(
+      (warehouse) =>
+        String(warehouse.id) === String(warehouseId) &&
+        warehouse.is_active !== false
+    );
 
   useEffect(() => {
     if (warehousesQuery.isSuccess) {
-      const defaultId = getDefaultPosWarehouse(warehousesQuery.data);
+      const defaultId = getDefaultPosWarehouse(warehousesQuery.data || []);
+
       setWarehouseId((current) => current || defaultId);
     }
   }, [warehousesQuery.data, warehousesQuery.isSuccess]);
 
   const changeWarehouse = (nextId) => {
-    if (nextId === warehouseId) return;
+    if (String(nextId) === String(warehouseId)) return;
+
     setWarehouseId(nextId);
     setCart([]);
+    setSelectedProduct(null);
+    setError('');
   };
 
   // LOAD PRODUCTS
   const loadProducts = async () => {
     setLoadingProducts(true);
-    setError("");
+    setError('');
 
     try {
-      const result = await apiRequest("/api/products");
-
+      const result = await apiRequest('/api/products');
       setProducts(getProductList(result));
     } catch (err) {
-      setError(err.message || "Unable to connect to server.");
+      setError(err.message || 'Unable to connect to server.');
     } finally {
       setLoadingProducts(false);
     }
@@ -174,7 +180,7 @@ export default function POS() {
     loadProducts();
   }, []);
 
-  // SELLABLE VARIANTS
+  // SELLABLE PRODUCTS AND VARIANTS
   const sellableItems = useMemo(
     () => getSellableProducts(products, warehouseId),
     [products, warehouseId]
@@ -182,11 +188,9 @@ export default function POS() {
 
   // CATEGORIES
   const categories = useMemo(() => {
-    const values = sellableItems
-      .map((item) => item.category)
-      .filter(Boolean);
+    const values = sellableItems.map((item) => item.category).filter(Boolean);
 
-    return ["All", ...new Set(values)];
+    return ['All', ...new Set(values)];
   }, [sellableItems]);
 
   // SEARCH
@@ -200,42 +204,62 @@ export default function POS() {
         item.color.toLowerCase().includes(searchText) ||
         item.brand.toLowerCase().includes(searchText);
 
-      const matchesCategory =
-        category === "All" || item.category === category;
+      const matchesCategory = category === 'All' || item.category === category;
 
-      return (
-        matchesSearch &&
-        matchesCategory &&
-        item.status === "active"
-      );
+      return matchesSearch && matchesCategory && item.status === 'active';
     });
   }, [sellableItems, search, category]);
 
   // CART TOTALS
   const subtotal = cart.reduce(
-    (sum, item) =>
-      sum + item.unit_price * item.quantity,
+    (sum, item) => sum + item.unit_price * item.quantity,
     0
   );
 
-  const discountValue = Math.max(
-    0,
-    Number(discount) || 0
-  );
-
+  const discountValue = Math.max(0, Number(discount) || 0);
   const total = Math.max(0, subtotal - discountValue);
-
   const paid = Math.max(0, Number(amountPaid) || 0);
-
   const change = Math.max(0, paid - total);
 
-  // ADD VARIANT TO CART
+  // ADD TO CART
   const addToCart = (item) => {
-    setError("");
-    setSuccess("");
+    setError('');
+    setSuccess('');
 
     if (!warehouseReady) {
-      setError("Select an available warehouse before adding products.");
+      setError('Select an available warehouse before adding products.');
+      return;
+    }
+
+    const parent = products.find(
+      (product) => String(product.id) === String(item.product_id)
+    );
+
+    if (!parent) {
+      setError('Product not found. Please refresh products.');
+      return;
+    }
+
+    const parentVariants = Array.isArray(parent.variants)
+      ? parent.variants.filter(
+          (variant) =>
+            variant.archived_at == null && variant.status !== 'deleted'
+        )
+      : [];
+
+    if (parentVariants.length > 0) {
+      const validVariant = parentVariants.find(
+        (variant) => String(variant.id) === String(item.variant_id)
+      );
+
+      if (!item.variant_id || !validVariant) {
+        setError('Invalid product variant. Please select the color again.');
+        return;
+      }
+    } else if (item.variant_id) {
+      setError(
+        'This product no longer has that variant. Please refresh products.'
+      );
       return;
     }
 
@@ -269,8 +293,8 @@ export default function POS() {
         ...currentCart,
         {
           cart_key: item.cart_key,
-          product_id: item.product_id,
-          variant_id: item.variant_id,
+          product_id: String(item.product_id),
+          variant_id: item.variant_id ? String(item.variant_id) : null,
 
           name: item.name,
           color: item.color,
@@ -286,9 +310,9 @@ export default function POS() {
     setSelectedProduct(null);
   };
 
-  // UPDATE QUANTITY
+  // UPDATE CART QUANTITY
   const updateQuantity = (cartKey, amount) => {
-    setError("");
+    setError('');
 
     setCart((currentCart) =>
       currentCart
@@ -304,7 +328,10 @@ export default function POS() {
             return item;
           }
 
-          return { ...item, quantity: nextQuantity };
+          return {
+            ...item,
+            quantity: nextQuantity,
+          };
         })
         .filter(Boolean)
     );
@@ -319,80 +346,145 @@ export default function POS() {
 
   // CHECKOUT
   const handleCheckout = async () => {
-    setError("");
-    setSuccess("");
+    setError('');
+    setSuccess('');
 
     if (!warehouseReady) {
-      setError("Select an available warehouse before completing the sale.");
+      setError('Select an available warehouse before completing the sale.');
       return;
     }
 
     if (cart.length === 0) {
-      setError("Please add at least one product.");
+      setError('Please add at least one product.');
       return;
     }
 
     if (discountValue > subtotal) {
-      setError("Discount cannot exceed subtotal.");
+      setError('Discount cannot exceed subtotal.');
       return;
     }
 
     if (paid < total) {
-      setError("Amount received must cover the total.");
+      setError('Amount received must cover the total.');
       return;
+    }
+
+    if (discountValue < 0 || !Number.isFinite(discountValue)) {
+      setError('Invalid discount amount.');
+      return;
+    }
+
+    // Validate product and variant IDs against current product data.
+    for (const item of cart) {
+      const parent = products.find(
+        (product) => String(product.id) === String(item.product_id)
+      );
+
+      if (!parent) {
+        setError(`${item.name} could not be found. Please refresh products.`);
+        return;
+      }
+
+      const variants = Array.isArray(parent.variants)
+        ? parent.variants.filter(
+            (variant) =>
+              variant.archived_at == null && variant.status !== 'deleted'
+          )
+        : [];
+
+      if (variants.length > 0) {
+        const validVariant = variants.find(
+          (variant) => String(variant.id) === String(item.variant_id)
+        );
+
+        if (!item.variant_id || !validVariant) {
+          setError(
+            `${item.name} has an invalid variant. Remove it and add it again.`
+          );
+          return;
+        }
+
+        if (validVariant.status !== 'active') {
+          setError(`${item.name} (${item.color}) is not available for sale.`);
+          return;
+        }
+      } else if (item.variant_id) {
+        setError(
+          `${item.name} no longer has this variant. Please refresh products.`
+        );
+        return;
+      }
+
+      if (
+        !Number.isInteger(Number(item.quantity)) ||
+        Number(item.quantity) <= 0
+      ) {
+        setError(`Invalid quantity for ${item.name}.`);
+        return;
+      }
     }
 
     setCheckingOut(true);
 
     try {
       const checkoutData = {
-        customer_name: customerName.trim() || "Walk-in Customer",
+        customer_name: customerName.trim() || 'Walk-in Customer',
+
         payment_method: paymentMethod,
         amount_paid: paid,
         discount: discountValue,
         warehouse_id: warehouseId,
+
         items: cart.map((item) => ({
-          product_id: item.product_id,
-          variant_id: item.variant_id,
-          quantity: item.quantity,
+          product_id: String(item.product_id),
+          variant_id: item.variant_id ? String(item.variant_id) : null,
+          quantity: Number(item.quantity),
         })),
 
-        notes: "POS transaction",
+        notes: 'POS transaction',
       };
 
-      console.log("POS checkout data:", checkoutData);
+      console.log('POS checkout data:', checkoutData);
 
-      const result = await apiRequest("/api/pos/checkout", {
-        method: "POST",
+      const result = await apiRequest('/api/pos/checkout', {
+        method: 'POST',
         body: JSON.stringify(checkoutData),
       });
 
-      setReceiptError("");
+      setReceiptError('');
+
       try {
         validateReceipt(result.sale);
         setLastReceipt(result.sale);
       } catch (receiptIssue) {
         setLastReceipt(null);
-        const message = receiptIssue instanceof Error ? receiptIssue.message : "Unknown receipt error.";
-        setReceiptError(`Payment succeeded, but the receipt is unavailable: ${message}`);
+
+        const message =
+          receiptIssue instanceof Error
+            ? receiptIssue.message
+            : 'Unknown receipt error.';
+
+        setReceiptError(
+          `Payment succeeded, but the receipt is unavailable: ${message}`
+        );
       }
 
       const receiptNumber =
         result.receipt_number ||
         result.sale?.receipt_number ||
         result.data?.receipt_number ||
-        "Sale completed";
+        'Sale completed';
 
       setSuccess(`Payment successful! Receipt: ${receiptNumber}`);
 
       setCart([]);
-      setAmountPaid("");
-      setDiscount("0");
-      setCustomerName("Walk-in Customer");
+      setAmountPaid('');
+      setDiscount('0');
+      setCustomerName('Walk-in Customer');
 
       await loadProducts();
     } catch (err) {
-      setError(err.message || "Checkout failed.");
+      setError(err.message || 'Checkout failed.');
     } finally {
       setCheckingOut(false);
     }
@@ -401,13 +493,10 @@ export default function POS() {
   return (
     <div className="min-h-screen bg-slate-100 p-4 md:p-6">
       <div className="mx-auto max-w-[1500px]">
-
         {/* HEADER */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Point of Sale
-            </h1>
+            <h1 className="text-2xl font-bold text-slate-900">Point of Sale</h1>
             <p className="mt-1 text-sm text-slate-500">
               Select products, choose colors and process payments.
             </p>
@@ -420,7 +509,7 @@ export default function POS() {
           >
             <RefreshCw
               size={16}
-              className={loadingProducts ? "animate-spin" : ""}
+              className={loadingProducts ? 'animate-spin' : ''}
             />
             Refresh products
           </button>
@@ -440,7 +529,10 @@ export default function POS() {
         )}
 
         {receiptError && (
-          <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <div
+            role="alert"
+            className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          >
             {receiptError}
           </div>
         )}
@@ -452,9 +544,13 @@ export default function POS() {
               onClick={() => {
                 try {
                   printPosReceipt(lastReceipt, isAdmin);
-                  setReceiptError("");
+                  setReceiptError('');
                 } catch (err) {
-                  setReceiptError(err instanceof Error ? err.message : "Could not open the receipt.");
+                  setReceiptError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Could not open the receipt.'
+                  );
                 }
               }}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50"
@@ -465,15 +561,11 @@ export default function POS() {
         )}
 
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_420px]">
-
           {/* PRODUCTS */}
           <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
-
             <div className="mb-4 flex items-center gap-2">
               <Search size={20} className="text-slate-500" />
-              <h2 className="text-lg font-semibold text-slate-900">
-                Products
-              </h2>
+              <h2 className="text-lg font-semibold text-slate-900">Products</h2>
               <span className="ml-auto text-sm text-slate-500">
                 {filteredItems.length} color variants
               </span>
@@ -495,8 +587,8 @@ export default function POS() {
                   onClick={() => setCategory(item)}
                   className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium ${
                     category === item
-                      ? "bg-blue-600 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
                   {item}
@@ -548,18 +640,22 @@ export default function POS() {
                         </span>
 
                         <p className="mt-2 text-xs text-slate-400">
-                          SKU: {item.sku || "-"}
+                          SKU: {item.sku || '-'}
                         </p>
 
                         <p className="mt-2 font-bold text-blue-700">
                           {formatRupiah(item.unit_price)}
                         </p>
 
-                        <p className={`mt-2 text-xs ${
-                          outOfStock ? "text-red-600" :
-                          item.quantity <= 5 ? "text-orange-600" :
-                          "text-green-600"
-                        }`}>
+                        <p
+                          className={`mt-2 text-xs ${
+                            outOfStock
+                              ? 'text-red-600'
+                              : item.quantity <= 5
+                                ? 'text-orange-600'
+                                : 'text-green-600'
+                          }`}
+                        >
                           Stock: {item.quantity}
                         </p>
                       </div>
@@ -572,17 +668,18 @@ export default function POS() {
 
           {/* CART */}
           <aside className="h-fit rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
-
             <div className="mb-5 flex items-center gap-2">
               <ShoppingCart size={20} className="text-slate-600" />
               <h2 className="text-lg font-semibold text-slate-900">
                 Current Sale
               </h2>
+
               <span className="ml-auto rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-700">
                 {cart.reduce((sum, item) => sum + item.quantity, 0)} items
               </span>
             </div>
 
+            {/* WAREHOUSE */}
             <div className="mb-4">
               <WarehouseSelect
                 id="pos-warehouse"
@@ -591,6 +688,7 @@ export default function POS() {
                 onChange={changeWarehouse}
                 disabled={checkingOut}
               />
+
               {warehousesQuery.isSuccess && !warehouseReady && (
                 <p role="alert" className="mt-2 text-sm text-red-600">
                   Select an available warehouse before starting a sale.
@@ -598,6 +696,7 @@ export default function POS() {
               )}
             </div>
 
+            {/* CUSTOMER */}
             {isAdmin && (
               <>
                 <label className="mb-2 block text-sm font-medium text-slate-700">
@@ -617,7 +716,10 @@ export default function POS() {
             <div className="mb-4 max-h-[340px] space-y-3 overflow-y-auto">
               {cart.length === 0 ? (
                 <div className="rounded-lg bg-slate-50 py-10 text-center">
-                  <ShoppingCart size={32} className="mx-auto mb-2 text-slate-300" />
+                  <ShoppingCart
+                    size={32}
+                    className="mx-auto mb-2 text-slate-300"
+                  />
                   <p className="text-sm text-slate-500">Your cart is empty.</p>
                   <p className="mt-1 text-xs text-slate-400">
                     Select a product and color to get started.
@@ -634,12 +736,15 @@ export default function POS() {
                         <p className="truncate text-sm font-semibold text-slate-800">
                           {item.name}
                         </p>
+
                         <p className="mt-1 text-xs text-blue-600">
                           Color: {item.color}
                         </p>
+
                         <p className="mt-1 text-xs text-slate-500">
                           SKU: {item.sku}
                         </p>
+
                         <p className="mt-1 text-xs text-slate-500">
                           {formatRupiah(item.unit_price)} each
                         </p>
@@ -686,7 +791,6 @@ export default function POS() {
 
             {/* PAYMENT */}
             <div className="space-y-3 border-t border-slate-200 pt-4">
-
               <div className="flex justify-between text-sm">
                 <span className="text-slate-500">Subtotal</span>
                 <span className="font-medium">{formatRupiah(subtotal)}</span>
@@ -696,6 +800,7 @@ export default function POS() {
                 <label className="mb-1 block text-sm text-slate-500">
                   Discount (Rp)
                 </label>
+
                 <input
                   type="number"
                   min="0"
@@ -708,6 +813,7 @@ export default function POS() {
 
               <div className="flex justify-between border-t border-slate-200 pt-3">
                 <span className="font-semibold text-slate-900">Total</span>
+
                 <span className="text-xl font-bold text-blue-700">
                   {formatRupiah(total)}
                 </span>
@@ -717,6 +823,7 @@ export default function POS() {
                 <label className="mb-1 block text-sm font-medium text-slate-700">
                   Payment method
                 </label>
+
                 <select
                   value={paymentMethod}
                   onChange={(event) => setPaymentMethod(event.target.value)}
@@ -733,6 +840,7 @@ export default function POS() {
                 <label className="mb-1 block text-sm font-medium text-slate-700">
                   Amount received (Rp)
                 </label>
+
                 <input
                   type="number"
                   min="0"
@@ -742,13 +850,17 @@ export default function POS() {
                   placeholder="Enter amount, e.g. 100000"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
                 />
+
                 <p className="mt-1 text-xs text-slate-400">
                   Enter numbers without thousand separators.
                 </p>
               </div>
 
               <div className="flex justify-between rounded-lg bg-slate-50 p-3">
-                <span className="text-sm font-medium text-slate-600">Change</span>
+                <span className="text-sm font-medium text-slate-600">
+                  Change
+                </span>
+
                 <span className="font-bold text-green-700">
                   {formatRupiah(change)}
                 </span>
@@ -775,10 +887,10 @@ export default function POS() {
               <button
                 onClick={() => {
                   setCart([]);
-                  setError("");
-                  setSuccess("");
-                  setDiscount("0");
-                  setAmountPaid("");
+                  setError('');
+                  setSuccess('');
+                  setDiscount('0');
+                  setAmountPaid('');
                 }}
                 disabled={cart.length === 0 || checkingOut}
                 className="w-full rounded-lg border border-slate-300 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40"
@@ -793,11 +905,11 @@ export default function POS() {
         {selectedProduct && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
             <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
-
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-lg font-bold text-slate-900">
                   Add to Sale
                 </h2>
+
                 <button
                   onClick={() => setSelectedProduct(null)}
                   className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
@@ -814,6 +926,7 @@ export default function POS() {
                 <p className="text-sm font-medium text-blue-800">
                   Selected color
                 </p>
+
                 <p className="mt-1 text-lg font-bold text-blue-900">
                   {selectedProduct.color}
                 </p>
@@ -823,15 +936,17 @@ export default function POS() {
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-500">SKU</span>
                   <span className="font-medium">
-                    {selectedProduct.sku || "-"}
+                    {selectedProduct.sku || '-'}
                   </span>
                 </div>
+
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-500">Available stock</span>
                   <span className="font-medium">
                     {selectedProduct.quantity}
                   </span>
                 </div>
+
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-500">Price</span>
                   <span className="font-bold text-blue-700">
@@ -856,7 +971,6 @@ export default function POS() {
             </div>
           </div>
         )}
-
       </div>
     </div>
   );

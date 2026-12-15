@@ -32,6 +32,8 @@ Removing a product variant in Edit Product permanently deletes it on save after 
 
 The first account registered becomes the administrator; later registrations are standard users. Sign in is local JWT authentication. Do not expose the API publicly until you have reviewed registration policy and authorization rules.
 
+`GET /api/products`, `GET /api/products/:id`, and `GET /api/products/count` are available without signing in. Anonymous responses omit supplier fields; product changes and other API resources still require authentication. If an authorization header is supplied, it must contain a valid token.
+
 For local development only, set `ENABLE_AUTH_BYPASS=true` in `backend/.env` to let the temporary frontend admin access API data without signing in. The bypass is disabled whenever `NODE_ENV=production`; never expose the API while it is enabled.
 
 For deployment, set Vercel's `VITE_API_URL` to `https://base44sanmak2.onrender.com` and redeploy the frontend. Set Render's `FRONTEND_ORIGIN` to `https://base44sanmak2.vercel.app` (no trailing slash) and redeploy the API. The frontend build uses `VITE_API_URL` at build time.

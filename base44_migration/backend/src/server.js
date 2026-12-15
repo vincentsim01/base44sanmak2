@@ -55,27 +55,66 @@ app.locals.pool = pool;
 // CORS CONFIGURATION
 // --------------------------------------
 
-const allowedOrigins = (
-  process.env.FRONTEND_ORIGIN ||
-  'http://localhost:5173,http://localhost:3001,https://base44sanmak2.vercel.app,https://base44sanmak2-l6uw.vercel.app,https://sanmakfork2.vercel.app'
-)
+// --------------------------------------
+// CORS CONFIGURATION
+// --------------------------------------
+
+const defaultOrigins = [
+  'http://localhost:5173',
+  'http://localhost:3001',
+  'https://base44sanmak2.vercel.app',
+  'https://base44sanmak2-l6uw.vercel.app',
+  'https://sanmakfork2.vercel.app',
+];
+
+// Combine Render environment variable with default origins.
+// Do not let FRONTEND_ORIGIN override the default list.
+
+const environmentOrigins = (process.env.FRONTEND_ORIGIN || '')
   .split(',')
-  .map((origin) => origin.trim().replace(/\/+$/, ''));
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      console.log('Blocked CORS origin:', origin);
+const allowedOrigins = [
+  ...new Set(
+    [...defaultOrigins, ...environmentOrigins].map((origin) =>
+      origin.replace(/\/+$/, '')
+    )
+  ),
+];
 
-      return callback(new Error('Origin not allowed by CORS'));
-    },
-    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  })
-);
+console.log('Allowed CORS origins:', allowedOrigins);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    // Allow server-to-server requests and requests without an Origin.
+    if (!origin) {
+      return callback(null, true);
+    }
+
+    const normalizedOrigin = origin.replace(/\/+$/, '');
+
+    if (allowedOrigins.includes(normalizedOrigin)) {
+      return callback(null, true);
+    }
+
+    console.error('Blocked CORS origin:', origin);
+
+    return callback(new Error('Origin not allowed by CORS'));
+  },
+
+  methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+
+  allowedHeaders: ['Content-Type', 'Authorization'],
+
+  optionsSuccessStatus: 204,
+};
+
+// CORS must run BEFORE authentication and API routes.
+app.use(cors(corsOptions));
+
+// Explicitly handle browser preflight requests.
+app.options(/.*/, cors(corsOptions));
 
 app.use(express.json({ limit: '10mb' }));
 
