@@ -5,6 +5,7 @@ import pg from 'pg';
 import ecommerceRoutes from './routes/ecommerce.js';
 import shippingRoutes from './routes/shipping.js';
 import xenditRoutes from './routes/xendit.js';
+import accountRoutes from './routes/account.js';
 import { randomUUID } from 'node:crypto';
 
 import authRoutes from './routes/auth.js';
@@ -168,6 +169,23 @@ const isPublicProductRead = (req) => {
   );
 };
 
+// app.use('/api', (req, res, next) => {
+//   if (isPublicProductRead(req)) {
+//     return next();
+//   }
+
+//   return authenticateApiRequest(req, res, next);
+// });
+
+// app.use('/api', (req, res, next) => {
+//   if (isPublicProductRead(req)) {
+//     return next();
+//   }
+
+//   return restrictUserAccess(req, res, next);
+// });
+
+// Authenticate protected API requests.
 app.use('/api', (req, res, next) => {
   if (isPublicProductRead(req)) {
     return next();
@@ -176,6 +194,11 @@ app.use('/api', (req, res, next) => {
   return authenticateApiRequest(req, res, next);
 });
 
+// Customer account routes must be mounted AFTER authentication
+// but BEFORE the general user access restriction.
+app.use('/api/account', accountRoutes);
+
+// Apply general restrictions to the remaining API routes.
 app.use('/api', (req, res, next) => {
   if (isPublicProductRead(req)) {
     return next();
