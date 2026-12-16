@@ -1,4 +1,5 @@
 import express from 'express';
+import bcrypt from 'bcryptjs';
 import { randomUUID } from 'node:crypto';
 
 const router = express.Router();
@@ -93,6 +94,147 @@ router.patch(
       success: true,
       message: 'Profile updated.',
       profile: result.rows[0],
+    });
+  })
+);
+
+// PATCH /api/account/email
+// Change the customer's email address.
+router.patch(
+  '/email',
+  asyncHandler(async (req, res) => {
+    const pool = getPool(req);
+    const userId = getUserId(req);
+
+    const email = String(req.body.email || '')
+      .trim()
+      .toLowerCase();
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid email address.',
+      });
+    }
+
+    const existing = await pool.query(
+      `SELECT id FROM app_users
+       WHERE LOWER(email) = $1 AND id <> $2
+       LIMIT 1`,
+      [email, userId]
+    );
+
+    if (existing.rows.length) {
+      return res.status(409).json({
+        success: false,
+        message: 'This email address is already registered.',
+      });
+    }
+
+    try {
+      const result = await pool.query(
+        `UPDATE app_users
+         SET email = $2, updated_date = NOW()
+         WHERE id = $1
+         RETURNING id, name, email, profile_picture, bio, status`,
+        [userId, email]
+      );
+
+      if (!result.rows.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'User not found.',
+        });
+      }
+
+      return res.json({
+        success: true,
+        message: 'Email address updated successfully.',
+        profile: result.rows[0],
+      });
+    } catch (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({
+          success: false,
+          message: 'This email address is already registered.',
+        });
+      }
+
+      throw error;
+    }
+  })
+);
+
+// PUT /api/account/password
+// Change password after verifying the current password.
+router.put(
+  '/password',
+  asyncHandler(async (req, res) => {
+    const pool = getPool(req);
+    const userId = getUserId(req);
+
+    const { current_password, new_password, confirm_password } = req.body;
+
+    if (!current_password || !new_password || !confirm_password) {
+      return res.status(400).json({
+        success: false,
+        message: 'All password fields are required.',
+      });
+    }
+
+    if (new_password.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: 'New password must contain at least 8 characters.',
+      });
+    }
+
+    if (new_password !== confirm_password) {
+      return res.status(400).json({
+        success: false,
+        message: 'New passwords do not match.',
+      });
+    }
+
+    const result = await pool.query(
+      `SELECT password_hash
+       FROM app_users
+       WHERE id = $1
+       LIMIT 1`,
+      [userId]
+    );
+
+    if (!result.rows.length) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found.',
+      });
+    }
+
+    const validPassword = await bcrypt.compare(
+      current_password,
+      result.rows[0].password_hash
+    );
+
+    if (!validPassword) {
+      return res.status(401).json({
+        success: false,
+        message: 'Current password is incorrect.',
+      });
+    }
+
+    const newHash = await bcrypt.hash(new_password, 10);
+
+    await pool.query(
+      `UPDATE app_users
+       SET password_hash = $2, updated_date = NOW()
+       WHERE id = $1`,
+      [userId, newHash]
+    );
+
+    return res.json({
+      success: true,
+      message: 'Password changed successfully.',
     });
   })
 );
