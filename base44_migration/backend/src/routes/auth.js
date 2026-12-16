@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
 import { authenticateToken } from '../middleware/auth.js';
+import { sendWelcomeEmail } from '../email.js';
 
 const router = express.Router();
 
@@ -41,6 +42,8 @@ router.post('/register', async (req, res) => {
       RETURNING id, name, email, role`,
       [randomUUID(), name.trim(), normalizedEmail, hash]
     );
+
+    await sendWelcomeEmail(result.rows[0]);
 
     return res.status(201).json({
       success: true,

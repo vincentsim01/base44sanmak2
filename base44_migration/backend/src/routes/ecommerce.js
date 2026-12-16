@@ -1,5 +1,9 @@
 import express from 'express';
 import { randomUUID } from 'node:crypto';
+import {
+  sendOrderConfirmationEmail,
+  sendPaymentConfirmationEmail,
+} from '../email.js';
 
 import {
   ONLINE_SHOP_WAREHOUSE_ID,
@@ -496,6 +500,18 @@ router.post('/checkout', async (req, res) => {
 
     await client.query('COMMIT');
     transactionStarted = false;
+    await sendOrderConfirmationEmail(
+      {
+        customer_name,
+        customer_email,
+        order_number: orderNumber,
+        subtotal,
+        shipping_cost: shippingAmount,
+        discount: discountAmount,
+        total_amount: total,
+      },
+      preparedItems
+    );
 
     return res.status(201).json({
       success: true,
@@ -760,6 +776,8 @@ router.post('/test-payment/:orderId', async (req, res) => {
 
     await client.query('COMMIT');
     transactionStarted = false;
+
+    await sendPaymentConfirmationEmail(order, 'Dummy test payment');
 
     return res.json({
       success: true,

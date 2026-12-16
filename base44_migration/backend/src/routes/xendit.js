@@ -1,9 +1,7 @@
 import express from 'express';
-import { timingSafeEqual } from 'node:crypto';
-import { randomUUID } from 'node:crypto';
-
+import { timingSafeEqual, randomUUID } from 'node:crypto';
+import { sendPaymentConfirmationEmail } from '../email.js';
 import { resolveWarehouse, changeWarehouseStock } from '../warehouseStock.js';
-
 import { authenticateApiRequest } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -55,7 +53,6 @@ const cleanCustomerName = (value) => {
 // --------------------------------------------------
 // CREATE XENDIT PAYMENT SESSION
 // POST /api/xendit/create-session/:orderId
-// Requires customer authentication.
 // --------------------------------------------------
 
 router.post(
@@ -130,7 +127,7 @@ router.post(
         });
       }
 
-      // Reuse an existing payment session instead of creating duplicates.
+      // Reuse an existing payment session.
       if (order.xendit_payment_session_id && order.xendit_payment_url) {
         await client.query('COMMIT');
         transactionStarted = false;
@@ -163,7 +160,6 @@ router.post(
       const surname = nameParts.join(' ');
 
       const customer = {
-        // Generate a unique reference for every customer creation attempt.
         reference_id: `sanmak-${order.id}-${randomUUID()}`.slice(0, 64),
         type: 'INDIVIDUAL',
         email: order.customer_email,
@@ -172,16 +168,6 @@ router.post(
           ...(surname ? { surname } : {}),
         },
       };
-
-      // const customer = {
-      //   reference_id: customerReference || `cust${order.id.replace(/-/g, '')}`,
-      //   type: 'INDIVIDUAL',
-      //   email: order.customer_email,
-      //   individual_detail: {
-      //     given_names: givenNames,
-      //     ...(surname ? { surname } : {}),
-      //   },
-      // };
 
       const mobileNumber = normalizePhoneNumber(order.customer_phone);
 
@@ -253,6 +239,9 @@ router.post(
       await client.query('COMMIT');
       transactionStarted = false;
 
+      // Do NOT send payment confirmation here.
+      // Creating a payment session does not mean the customer has paid.
+
       return res.status(201).json({
         success: true,
         message: 'Xendit payment session created.',
@@ -283,7 +272,6 @@ router.post(
 // --------------------------------------------------
 // XENDIT WEBHOOK
 // POST /api/xendit/webhook
-// Public route: authenticated using x-callback-token.
 // --------------------------------------------------
 
 router.post('/webhook', async (req, res) => {
@@ -308,7 +296,6 @@ router.post('/webhook', async (req, res) => {
     });
   }
 
-  // Ignore events this endpoint does not process.
   if (
     event !== 'payment_session.completed' &&
     event !== 'payment_session.expired'
@@ -351,12 +338,10 @@ router.post('/webhook', async (req, res) => {
 
     const order = orderResult.rows[0];
 
-    // Ensure the webhook belongs to the payment session created for this order.
     if (order.xendit_payment_session_id !== data.payment_session_id) {
       throw new Error('Payment session ID does not match this order.');
     }
 
-    // Check the payment amount and currency against our database.
     if (
       Math.round(Number(data.amount)) !==
         Math.round(Number(order.total_amount)) ||
@@ -367,7 +352,7 @@ router.post('/webhook', async (req, res) => {
       );
     }
 
-    // Duplicate completed webhooks must never deduct stock twice.
+    // Duplicate completed webhooks must never deduct stock or resend emails.
     if (order.payment_status === 'paid') {
       await client.query('COMMIT');
       transactionStarted = false;
@@ -378,7 +363,7 @@ router.post('/webhook', async (req, res) => {
       });
     }
 
-    // Handle an expired payment session.
+    // Handle expired payment sessions.
     if (event === 'payment_session.expired') {
       await client.query(
         `
@@ -419,7 +404,6 @@ router.post('/webhook', async (req, res) => {
       });
     }
 
-    // From here, this is payment_session.completed.
     if (data.status !== 'COMPLETED') {
       throw new Error('Xendit session is not completed.');
     }
@@ -436,8 +420,6 @@ router.post('/webhook', async (req, res) => {
 
     const reservations = reservationsResult.rows;
 
-    // Do not deduct stock if any reservation is missing, released, or expired.
-    // Payment has succeeded, so flag the order for manual review.
     const reservationsAreValid =
       reservations.length > 0 &&
       reservations.every(
@@ -446,6 +428,8 @@ router.post('/webhook', async (req, res) => {
           new Date(reservation.expires_at) > new Date()
       );
 
+    // Payment succeeded, but reservations are no longer valid.
+    // Flag for manual review instead of deducting stock.
     if (!reservationsAreValid) {
       await client.query(
         `
@@ -501,7 +485,7 @@ router.post('/webhook', async (req, res) => {
       [order.id]
     );
 
-    // Deduct inventory using the same warehouse stock function as ecommerce.js.
+    // Deduct inventory from the reserved warehouse.
     for (const reservation of reservations) {
       const warehouse = await resolveWarehouse(
         client,
@@ -632,6 +616,14 @@ router.post('/webhook', async (req, res) => {
     console.log(
       `Xendit payment successful: ${order.order_number}. Stock deducted.`
     );
+
+    // Send payment confirmation only after successful payment confirmation
+    // and stock deduction. Email failure must not fail the Xendit webhook.
+    try {
+      await sendPaymentConfirmationEmail(order, 'Xendit');
+    } catch (emailError) {
+      console.error('Xendit payment confirmation email failed:', emailError);
+    }
 
     return res.status(200).json({
       success: true,
