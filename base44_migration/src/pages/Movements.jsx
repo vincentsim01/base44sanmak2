@@ -21,6 +21,8 @@ import {
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import MovementsReport from "./MovementsReport";
 
 import MovementEditForm from "@/components/products/MovementEditForm";
 import { buildProductImageLookup, getMovementImage } from "@/components/products/productImages";
@@ -108,6 +110,7 @@ function ReferenceGroupDetails({ movements }) {
 // ------------------------------------
 
 export default function Movements() {
+  const [tab, setTab] = useState("movements");
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [customerFilter, setCustomerFilter] = useState("");
@@ -429,12 +432,25 @@ export default function Movements() {
             Track all incoming, outgoing, and adjusted stock.
           </p>
         </div>
-        <Button type="button" variant="outline" onClick={handleExport} disabled={filteredMovements.length === 0}>
-          <Download className="mr-2 h-4 w-4" />
-          Export to Excel
-        </Button>
+        {tab === "movements" && (
+          <Button type="button" variant="outline" onClick={handleExport} disabled={filteredMovements.length === 0}>
+            <Download className="mr-2 h-4 w-4" />
+            Export to Excel
+          </Button>
+        )}
       </div>
 
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="movements">Movements</TabsTrigger>
+          <TabsTrigger value="report">Report</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {tab === "report" && <MovementsReport movements={movements} products={products} />}
+
+      {tab === "movements" && (
+      <>
       <div className="grid gap-3 sm:grid-cols-3">
         <Card className="p-4">
           <p className="text-sm text-gray-500">Items sold</p>
@@ -1058,6 +1074,9 @@ export default function Movements() {
         sale prices before discounts. Missing prices are
         unavailable.
       </p>
+
+      </>
+      )}
 
       {/* EDIT MOVEMENT */}
 
