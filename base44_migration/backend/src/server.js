@@ -154,10 +154,10 @@ app.get('/api/health', async (req, res) => {
 // --------------------------------------
 // AUTHENTICATION
 // --------------------------------------
-
-app.use('/api/auth', authRoutes);
-
 app.use('/api/contact', contactRoutes);
+app.use('/api/auth', authRoutes);
+// Global API authentication should come AFTER public contact route
+app.use('/api', authenticateApiRequest);
 
 // Public shipping rate calculation.
 app.use('/api/shipping', shippingRoutes);

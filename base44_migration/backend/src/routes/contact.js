@@ -1,16 +1,28 @@
 import express from 'express';
-import { pool } from '../db.js';
-import { authenticateToken, requireAdmin } from '../middleware/auth.js';
+import { authenticateApiRequest, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
 
+// Always use the same Neon pool as server.js
+function getPool(req) {
+  const pool = req.app.locals.pool;
+
+  if (!pool) {
+    throw new Error('Database connection pool not found in app.locals.pool');
+  }
+
+  return pool;
+}
+
 // ==========================================
 // POST: Submit Contact Us message
-// Public endpoint
+// PUBLIC - No authentication required
 // ==========================================
 
 router.post('/', async (req, res) => {
   try {
+    const pool = getPool(req);
+
     const { name, email, subject, message } = req.body;
 
     if (!name || !email || !subject || !message) {
@@ -45,7 +57,7 @@ router.post('/', async (req, res) => {
     }
 
     const result = await pool.query(
-      `INSERT INTO contact_messages
+      `INSERT INTO public.contact_messages
        (name, email, subject, message)
        VALUES ($1, $2, $3, $4)
        RETURNING id, created_at`,
@@ -63,20 +75,23 @@ router.post('/', async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Unable to submit your message.',
+      error: error.message,
     });
   }
 });
 
 // ==========================================
 // GET: Retrieve all contact messages
-// Admin only
+// ADMIN ONLY
 // ==========================================
 
-router.get('/', authenticateToken, requireAdmin, async (req, res) => {
+router.get('/', authenticateApiRequest, requireAdmin, async (req, res) => {
   try {
+    const pool = getPool(req);
+
     const result = await pool.query(
       `SELECT *
-       FROM contact_messages
+       FROM public.contact_messages
        ORDER BY created_at DESC`
     );
 
@@ -85,49 +100,68 @@ router.get('/', authenticateToken, requireAdmin, async (req, res) => {
       data: result.rows,
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Failed to retrieve messages.' });
+    console.error('Get contact messages error:', error);
+
+    res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve messages.',
+    });
   }
 });
 
 // ==========================================
 // GET: Retrieve one message
-// Admin only
+// ADMIN ONLY
 // ==========================================
 
-router.get('/:id', authenticateToken, requireAdmin, async (req, res) => {
+router.get('/:id', authenticateApiRequest, requireAdmin, async (req, res) => {
   try {
+    const pool = getPool(req);
+
     const result = await pool.query(
-      'SELECT * FROM contact_messages WHERE id = $1',
+      `SELECT *
+       FROM public.contact_messages
+       WHERE id = $1`,
       [req.params.id]
     );
 
     if (!result.rows.length) {
       return res.status(404).json({
+        success: false,
         message: 'Message not found.',
       });
     }
 
-    res.json({ success: true, data: result.rows[0] });
+    res.json({
+      success: true,
+      data: result.rows[0],
+    });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Failed to retrieve message.' });
+    console.error('Get contact message error:', error);
+
+    res.status(500).json({
+      success: false,
+      message: 'Failed to retrieve message.',
+    });
   }
 });
 
 // ==========================================
 // PATCH: Update message status / notes
-// Admin only
+// ADMIN ONLY
 // ==========================================
 
-router.patch('/:id', authenticateToken, requireAdmin, async (req, res) => {
+router.patch('/:id', authenticateApiRequest, requireAdmin, async (req, res) => {
   try {
+    const pool = getPool(req);
+
     const { status, admin_notes } = req.body;
 
     const allowedStatuses = ['unread', 'in_progress', 'resolved', 'spam'];
 
     if (status !== undefined && !allowedStatuses.includes(status)) {
       return res.status(400).json({
+        success: false,
         message: 'Invalid message status.',
       });
     }
@@ -137,18 +171,20 @@ router.patch('/:id', authenticateToken, requireAdmin, async (req, res) => {
       (typeof admin_notes !== 'string' || admin_notes.length > 10000)
     ) {
       return res.status(400).json({
+        success: false,
         message: 'Invalid admin notes.',
       });
     }
 
     if (status === undefined && admin_notes === undefined) {
       return res.status(400).json({
+        success: false,
         message: 'No fields provided for update.',
       });
     }
 
     const result = await pool.query(
-      `UPDATE contact_messages
+      `UPDATE public.contact_messages
        SET status = COALESCE($1, status),
            admin_notes = COALESCE($2, admin_notes),
            updated_at = NOW()
@@ -159,6 +195,7 @@ router.patch('/:id', authenticateToken, requireAdmin, async (req, res) => {
 
     if (!result.rows.length) {
       return res.status(404).json({
+        success: false,
         message: 'Message not found.',
       });
     }
@@ -168,37 +205,55 @@ router.patch('/:id', authenticateToken, requireAdmin, async (req, res) => {
       data: result.rows[0],
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Failed to update message.' });
+    console.error('Update contact message error:', error);
+
+    res.status(500).json({
+      success: false,
+      message: 'Failed to update message.',
+    });
   }
 });
 
 // ==========================================
 // DELETE: Delete contact message
-// Admin only
+// ADMIN ONLY
 // ==========================================
 
-router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
-  try {
-    const result = await pool.query(
-      'DELETE FROM contact_messages WHERE id = $1 RETURNING id',
-      [req.params.id]
-    );
+router.delete(
+  '/:id',
+  authenticateApiRequest,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const pool = getPool(req);
 
-    if (!result.rows.length) {
-      return res.status(404).json({
-        message: 'Message not found.',
+      const result = await pool.query(
+        `DELETE FROM public.contact_messages
+       WHERE id = $1
+       RETURNING id`,
+        [req.params.id]
+      );
+
+      if (!result.rows.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Message not found.',
+        });
+      }
+
+      res.json({
+        success: true,
+        message: 'Contact message deleted successfully.',
+      });
+    } catch (error) {
+      console.error('Delete contact message error:', error);
+
+      res.status(500).json({
+        success: false,
+        message: 'Failed to delete message.',
       });
     }
-
-    res.json({
-      success: true,
-      message: 'Contact message deleted successfully.',
-    });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: 'Failed to delete message.' });
   }
-});
+);
 
 export default router;
