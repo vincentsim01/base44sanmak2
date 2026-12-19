@@ -243,6 +243,40 @@ export const db = {
     ProductCategory: createEntity('product_categories'),
 
     ProductSupplier: createEntity('product_suppliers'),
+    ContactMessage: {
+      // Submit a message (public)
+      create: async (data) => {
+        return apiRequest('/api/contact', {
+          method: 'POST',
+          body: JSON.stringify(data),
+        });
+      },
+
+      // Retrieve all messages (admin)
+      list: async () => {
+        return apiRequest('/api/contact');
+      },
+
+      // Retrieve one message (admin)
+      get: async (id) => {
+        return apiRequest(`/api/contact/${encodeURIComponent(id)}`);
+      },
+
+      // Update status or admin notes (admin)
+      update: async (id, data) => {
+        return apiRequest(`/api/contact/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify(data),
+        });
+      },
+
+      // Delete message (admin)
+      delete: async (id) => {
+        return apiRequest(`/api/contact/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        });
+      },
+    },
   },
 };
 

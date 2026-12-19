@@ -6,6 +6,7 @@ import ecommerceRoutes from './routes/ecommerce.js';
 import shippingRoutes from './routes/shipping.js';
 import xenditRoutes from './routes/xendit.js';
 import accountRoutes from './routes/account.js';
+import contactRoutes from './routes/contact.js';
 import { randomUUID } from 'node:crypto';
 
 import authRoutes from './routes/auth.js';
@@ -155,6 +156,8 @@ app.get('/api/health', async (req, res) => {
 // --------------------------------------
 
 app.use('/api/auth', authRoutes);
+
+app.use('/api/contact', contactRoutes);
 
 // Public shipping rate calculation.
 app.use('/api/shipping', shippingRoutes);
