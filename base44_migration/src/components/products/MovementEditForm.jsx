@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { format } from "date-fns";
+import { getMarketplace } from "@/lib/marketplaces";
 
 const selectClass = "w-full h-10 rounded-md border bg-background px-3 text-sm";
 const unlinked = "__unlinked__";
@@ -27,6 +28,7 @@ export default function MovementEditForm({ movement, onClose, onSave, isSaving }
     unit_price: movement.unit_price ?? "",
     sale_price: movement.sale_price ?? "",
     purchase_price: movement.purchase_price ?? "",
+    admin_fee_percent: movement.admin_fee_percent ?? "",
   });
   const [form, setForm] = useState(initialForm);
   const [saveError, setSaveError] = useState("");
@@ -182,6 +184,12 @@ export default function MovementEditForm({ movement, onClose, onSave, isSaving }
                 <Input id={`edit-movement-${field}`} type="number" min="0" step="any" value={form[field]} onChange={event => change(field, event.target.value)} />
               </div>
             ))}
+            {getMarketplace(customers.find(record => record.id === form.customer_id)?.name || movement.customer_name) && form.type === "outbound" && (
+              <div className="space-y-2">
+                <Label htmlFor="edit-movement-admin-fee">Marketplace admin fee (%)</Label>
+                <Input id="edit-movement-admin-fee" type="number" min="0" max="99.99" step="any" value={form.admin_fee_percent} onChange={event => change("admin_fee_percent", event.target.value)} />
+              </div>
+            )}
             <div className="space-y-2">
               <Label>Recorded Date</Label>
               <p className="text-sm">{movement.created_date && !Number.isNaN(date.getTime()) ? format(date, "dd MMM yyyy, HH:mm") : "-"}</p>

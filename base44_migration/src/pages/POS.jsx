@@ -15,6 +15,7 @@ import {
 
 import { apiRequest } from '@/api/neonClient';
 import { useAuth } from '@/lib/AuthContext';
+import { applyAdminFee, getMarketplace, parseAdminFeePercent } from '@/lib/marketplaces';
 import {
   formatRupiah,
   printPosReceipt,
@@ -125,6 +126,7 @@ export default function POS() {
   const [receiptError, setReceiptError] = useState('');
 
   const [customerName, setCustomerName] = useState('Walk-in Customer');
+  const [adminFeePercent, setAdminFeePercent] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash');
 
   const [amountPaid, setAmountPaid] = useState('');
@@ -211,8 +213,14 @@ export default function POS() {
   }, [sellableItems, search, category]);
 
   // CART TOTALS
+  const marketplaceFee = getMarketplace(customerName)
+    ? parseAdminFeePercent(adminFeePercent)
+    : null;
+  const cartPrice = (item) =>
+    Math.round(applyAdminFee(item.unit_price, marketplaceFee));
+
   const subtotal = cart.reduce(
-    (sum, item) => sum + item.unit_price * item.quantity,
+    (sum, item) => sum + cartPrice(item) * item.quantity,
     0
   );
 
@@ -426,9 +434,20 @@ export default function POS() {
 
     setCheckingOut(true);
 
+    const feeRate = getMarketplace(customerName)
+      ? parseAdminFeePercent(adminFeePercent)
+      : null;
+
+    if (getMarketplace(customerName) && adminFeePercent !== '' && feeRate === null) {
+      setCheckingOut(false);
+      setError('Admin fee must be at least 0 and below 100 percent.');
+      return;
+    }
+
     try {
       const checkoutData = {
         customer_name: customerName.trim() || 'Walk-in Customer',
+        admin_fee_percent: feeRate,
 
         payment_method: paymentMethod,
         amount_paid: paid,
@@ -481,6 +500,7 @@ export default function POS() {
       setAmountPaid('');
       setDiscount('0');
       setCustomerName('Walk-in Customer');
+      setAdminFeePercent('');
 
       await loadProducts();
     } catch (err) {
@@ -709,6 +729,27 @@ export default function POS() {
                   className="mb-4 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
                   placeholder="Walk-in Customer"
                 />
+
+                {getMarketplace(customerName) && (
+                  <div className="mb-4">
+                    <label className="mb-2 block text-sm font-medium text-slate-700">
+                      Marketplace admin fee (%)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="99.99"
+                      step="any"
+                      value={adminFeePercent}
+                      onChange={(event) => setAdminFeePercent(event.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500"
+                      placeholder="0"
+                    />
+                    <p className="mt-1 text-xs text-slate-500">
+                      Prices are raised to price ÷ (1 − fee), so you keep the original price after the fee.
+                    </p>
+                  </div>
+                )}
               </>
             )}
 
@@ -746,7 +787,7 @@ export default function POS() {
                         </p>
 
                         <p className="mt-1 text-xs text-slate-500">
-                          {formatRupiah(item.unit_price)} each
+                          {formatRupiah(cartPrice(item))} each
                         </p>
                       </div>
 
@@ -781,7 +822,7 @@ export default function POS() {
                       </div>
 
                       <p className="text-sm font-semibold text-slate-800">
-                        {formatRupiah(item.unit_price * item.quantity)}
+                        {formatRupiah(cartPrice(item) * item.quantity)}
                       </p>
                     </div>
                   </div>

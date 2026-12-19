@@ -415,7 +415,8 @@ export async function ensureWarehouseSchema(pool) {
        ADD COLUMN IF NOT EXISTS warehouse_name text,
        ADD COLUMN IF NOT EXISTS deleted_variant_id text,
        ADD COLUMN IF NOT EXISTS variant_color text,
-       ADD COLUMN IF NOT EXISTS variant_sku text`
+       ADD COLUMN IF NOT EXISTS variant_sku text,
+       ADD COLUMN IF NOT EXISTS admin_fee_percent numeric`
   );
 
   await pool.query(

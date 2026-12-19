@@ -1,3 +1,4 @@
+import { parseAdminFeePercent } from "../lib/marketplaces.js";
 import { getMovementSpend, getMovementValue } from "./movementValue.js";
 
 const isNumber = (value) =>
@@ -18,8 +19,14 @@ export function getSales(movements) {
   return movements.filter((m) => m.type === "outbound" && m.purpose === "sale");
 }
 
+// Marketplace admin fee is stored per movement and treated as an additional cost.
+function adminFee(movement, revenue) {
+  const rate = parseAdminFeePercent(movement.admin_fee_percent);
+  return rate ? revenue * (rate / 100) : 0;
+}
+
 export function summarizeSales(movements) {
-  const summary = { sales: 0, cost: 0, profit: 0, orders: 0, units: 0, unpriced: 0, noCost: 0 };
+  const summary = { sales: 0, adminFees: 0, cost: 0, profit: 0, orders: 0, units: 0, unpriced: 0, noCost: 0 };
   const references = new Set();
 
   for (const movement of getSales(movements)) {
@@ -29,13 +36,15 @@ export function summarizeSales(movements) {
       continue;
     }
     const cost = saleCost(movement);
+    const fee = adminFee(movement, revenue);
     summary.sales += revenue;
+    summary.adminFees += fee;
     summary.units += Math.abs(Number(movement.quantity));
     if (cost == null) {
       summary.noCost++;
     } else {
       summary.cost += cost;
-      summary.profit += revenue - cost;
+      summary.profit += revenue - fee - cost;
     }
     references.add(movement.reference || `movement:${movement.id}`);
   }
@@ -60,7 +69,7 @@ export function rankProducts(movements) {
     const cost = saleCost(movement);
     entry.units += Math.abs(Number(movement.quantity));
     entry.revenue += revenue;
-    if (cost != null) entry.profit += revenue - cost;
+    if (cost != null) entry.profit += revenue - adminFee(movement, revenue) - cost;
     products.set(key, entry);
   }
 
@@ -180,6 +189,7 @@ export function buildReportSheets(report) {
       rows: [
         { Metric: "Period", Value: report.periodLabel },
         { Metric: "Total sales (IDR)", Value: summary.sales },
+        { Metric: "Marketplace admin fees (IDR)", Value: summary.adminFees },
         { Metric: "Cost of goods sold (IDR)", Value: summary.cost },
         { Metric: "Profit (IDR)", Value: summary.profit },
         { Metric: "Orders", Value: summary.orders },

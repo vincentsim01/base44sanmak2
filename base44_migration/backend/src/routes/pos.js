@@ -38,7 +38,25 @@ router.post('/checkout', async (req, res) => {
     notes = null,
     created_by_id = null,
     warehouse_id = null,
+    admin_fee_percent = null,
   } = req.body || {};
+
+  const adminFeePercent =
+    admin_fee_percent === null || admin_fee_percent === ''
+      ? null
+      : Number(admin_fee_percent);
+
+  if (
+    adminFeePercent !== null &&
+    (!Number.isFinite(adminFeePercent) ||
+      adminFeePercent < 0 ||
+      adminFeePercent >= 100)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Admin fee must be at least 0 and below 100 percent',
+    });
+  }
 
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({
@@ -284,7 +302,10 @@ router.post('/checkout', async (req, res) => {
         throw checkoutError('Invalid product price');
       }
 
-      const finalUnitPrice = Math.round(unitPrice);
+      // Marketplace sales are priced up so the amount left after the admin fee equals the base price.
+      const finalUnitPrice = Math.round(
+        adminFeePercent > 0 ? unitPrice / (1 - adminFeePercent / 100) : unitPrice
+      );
       const itemSubtotal = finalUnitPrice * cartItem.quantity;
 
       if (!Number.isSafeInteger(itemSubtotal)) {
@@ -450,12 +471,12 @@ router.post('/checkout', async (req, res) => {
           customer_name, unit_price, purpose,
           destination, sale_price, notes,
           created_date, updated_date, created_by_id,
-          warehouse_id, warehouse_name
+          warehouse_id, warehouse_name, admin_fee_percent
         )
         VALUES (
           $1, $2, $3, $4, 'outbound', $5, $6,
           $7, $8, $9, 'sale', $10, $11, $12,
-          NOW(), NOW(), $13, $14, $15
+          NOW(), NOW(), $13, $14, $15, $16
         )`,
         [
           randomUUID(),
@@ -475,6 +496,7 @@ router.post('/checkout', async (req, res) => {
           created_by_id,
           item.warehouse_id,
           item.warehouse_name,
+          adminFeePercent,
         ]
       );
     }

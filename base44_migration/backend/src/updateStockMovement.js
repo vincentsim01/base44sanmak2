@@ -10,9 +10,10 @@ const editableFields = [
   'destination',
   'sale_price',
   'purchase_price',
+  'admin_fee_percent',
 ];
 
-const numericFields = ['unit_price', 'sale_price', 'purchase_price'];
+const numericFields = ['unit_price', 'sale_price', 'purchase_price', 'admin_fee_percent'];
 const purposes = ['sale', 'discard', 'return', 'transfer', 'other'];
 
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);

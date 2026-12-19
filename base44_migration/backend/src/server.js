@@ -325,6 +325,7 @@ const TABLES = {
     'sale_price',
     'purchase_price',
     'profit',
+    'admin_fee_percent',
     'notes',
     'created_date',
     'updated_date',
@@ -949,6 +950,7 @@ app.post('/api/:table', async (req, res) => {
         sale_price,
         purchase_price,
         profit,
+        admin_fee_percent,
         notes,
         warehouse_id,
       } = req.body;
@@ -966,6 +968,24 @@ app.post('/api/:table', async (req, res) => {
       }
 
       const amount = Math.abs(Number(quantity));
+
+      const adminFeePercent =
+        admin_fee_percent === undefined ||
+        admin_fee_percent === null ||
+        admin_fee_percent === ''
+          ? null
+          : Number(admin_fee_percent);
+
+      if (
+        adminFeePercent !== null &&
+        (!Number.isFinite(adminFeePercent) ||
+          adminFeePercent < 0 ||
+          adminFeePercent >= 100)
+      ) {
+        return res.status(400).json({
+          message: 'Admin fee must be at least 0 and below 100 percent',
+        });
+      }
 
       if (!Number.isFinite(amount) || amount <= 0) {
         return res.status(400).json({
@@ -1183,12 +1203,12 @@ app.post('/api/:table', async (req, res) => {
             reference, supplier_id, supplier_name, customer_id,
             customer_name, unit_price, purpose, destination, sale_price,
             purchase_price, profit, notes, created_date, updated_date,
-            created_by_id, warehouse_id, warehouse_name
+            created_by_id, warehouse_id, warehouse_name, admin_fee_percent
           )
           VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
             $12, $13, $14, $15, $16, $17, $18, NOW(), NOW(),
-            $19, $20, $21
+            $19, $20, $21, $22
           )
           RETURNING *
         `,
@@ -1214,6 +1234,7 @@ app.post('/api/:table', async (req, res) => {
           req.user.id,
           warehouse?.id || null,
           warehouse?.name || null,
+          adminFeePercent,
         ]
       );
 

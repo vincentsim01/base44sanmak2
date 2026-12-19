@@ -4,6 +4,7 @@ import { db } from '@/api/neonClient';
 import { formatPrice, useCurrency } from '@/lib/currency';
 import { resolveMovementParty } from './movementParty';
 import { useAuth } from '@/lib/AuthContext';
+import { applyAdminFee, getMarketplace, parseAdminFeePercent } from '@/lib/marketplaces';
 import WarehouseSelect, {
   MAIN_WAREHOUSE_ID,
   warehouseQuantity,
@@ -45,6 +46,7 @@ export default function StockMovementForm({
   const [partySelection, setPartySelection] = useState('none');
   const [newPartyName, setNewPartyName] = useState('');
   const [destination, setDestination] = useState('');
+  const [adminFeePercent, setAdminFeePercent] = useState('');
   const [warehouseId, setWarehouseId] = useState(MAIN_WAREHOUSE_ID);
   const [saving, setSaving] = useState(false);
 
@@ -67,6 +69,11 @@ export default function StockMovementForm({
   });
 
   const parties = partiesQuery.data || [];
+
+  const selectedPartyName = partySelection === 'new'
+    ? newPartyName
+    : parties.find((party) => `existing:${party.id}` === partySelection)?.name;
+  const showAdminFee = !isInbound && showParty && !!getMarketplace(selectedPartyName);
 
   // ------------------------------------
   // GET PRODUCT VARIANTS
@@ -117,6 +124,7 @@ export default function StockMovementForm({
     setPartySelection('none');
     setNewPartyName('');
     setDestination('');
+    setAdminFeePercent('');
     setWarehouseId(MAIN_WAREHOUSE_ID);
   }, [open, product, variants]);
 
@@ -137,6 +145,11 @@ export default function StockMovementForm({
   const totalStock = Number(selectedVariant?.quantity || 0);
 
   const productPrice = selectedVariant?.unit_price;
+
+  const finalPrice =
+    showAdminFee && price !== '' && Number.isFinite(Number(price))
+      ? Math.round(applyAdminFee(Number(price), adminFeePercent))
+      : null;
 
   const hasProductPrice =
     productPrice != null &&
@@ -227,6 +240,11 @@ export default function StockMovementForm({
       return;
     }
 
+    if (showAdminFee && adminFeePercent !== '' && parseAdminFeePercent(adminFeePercent) === null) {
+      alert('Admin fee must be at least 0 and below 100 percent.');
+      return;
+    }
+
     setSaving(true);
 
     let createdParty = null;
@@ -274,7 +292,8 @@ export default function StockMovementForm({
         notes: notes.trim(),
 
         ...(price !== '' && {
-          [isInbound ? 'purchase_price' : 'sale_price']: Number(price),
+          [isInbound ? 'purchase_price' : 'sale_price']:
+            finalPrice ?? Number(price),
         }),
 
         purpose: purpose || null,
@@ -291,6 +310,7 @@ export default function StockMovementForm({
 
         destination: destination.trim() || null,
 
+        ...(showAdminFee && { admin_fee_percent: parseAdminFeePercent(adminFeePercent) }),
         // Warehouse is mandatory for variant-level movements.
         ...(selectedVariant.id && {
           warehouse_id: String(warehouseId),
@@ -487,6 +507,26 @@ export default function StockMovementForm({
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
               />
+
+              {showAdminFee && finalPrice != null && (
+                <div className="rounded-md bg-slate-50 p-2 text-sm">
+                  <p>
+                    Price after admin fee:{' '}
+                    <span className="font-semibold">
+                      {formatPrice(finalPrice, currency.code)}
+                    </span>{' '}
+                    per unit
+                  </p>
+                  {Number(quantity) > 0 && (
+                    <p>
+                      Total cost for {Number(quantity)}:{' '}
+                      <span className="font-semibold">
+                        {formatPrice(finalPrice * Number(quantity), currency.code)}
+                      </span>
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* PURPOSE */}
@@ -572,6 +612,25 @@ export default function StockMovementForm({
                     required
                   />
                 )}
+              </div>
+            )}
+
+            {showAdminFee && (
+              <div className="space-y-2">
+                <Label htmlFor="movement-admin-fee">Marketplace admin fee (%)</Label>
+                <Input
+                  id="movement-admin-fee"
+                  type="number"
+                  min="0"
+                  max="99.99"
+                  step="any"
+                  placeholder="0"
+                  value={adminFeePercent}
+                  onChange={(e) => setAdminFeePercent(e.target.value)}
+                />
+                <p className="text-xs text-slate-500">
+                  Sale price is raised to price ÷ (1 − fee), so you keep the entered price after the fee.
+                </p>
               </div>
             )}
 

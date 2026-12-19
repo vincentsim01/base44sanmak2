@@ -189,9 +189,10 @@ export default function MovementsReport({ movements, products }) {
 
       {report && (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             {[
               ["Total sales", money(report.summary.sales)],
+              ["Admin fees", money(report.summary.adminFees)],
               ["Profit", money(report.summary.profit)],
               ["Orders", report.summary.orders.toLocaleString()],
               ["Units sold", report.summary.units.toLocaleString()],
@@ -204,7 +205,7 @@ export default function MovementsReport({ movements, products }) {
           </div>
           {(report.summary.noCost > 0 || report.summary.unpriced > 0) && (
             <p className="text-sm text-gray-500">
-              Profit = sales minus purchase cost.
+              Profit = sales minus purchase cost and any marketplace admin fee (entered per sale).
               {report.summary.noCost > 0 && ` ${report.summary.noCost} sales without a purchase cost are excluded from profit.`}
               {report.summary.unpriced > 0 && ` ${report.summary.unpriced} sales without a price are excluded.`}
             </p>
