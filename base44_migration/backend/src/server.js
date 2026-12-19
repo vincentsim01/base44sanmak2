@@ -154,10 +154,51 @@ app.get('/api/health', async (req, res) => {
 // --------------------------------------
 // AUTHENTICATION
 // --------------------------------------
+
 app.use('/api/contact', contactRoutes);
 app.use('/api/auth', authRoutes);
-// Global API authentication should come AFTER public contact route
-app.use('/api', authenticateApiRequest);
+
+// Public shipping rates
+app.use('/api/shipping', shippingRoutes);
+
+// Public Xendit webhook
+app.use('/api/xendit', xenditRoutes);
+
+// Public product GET requests
+app.use('/api', (req, res, next) => {
+  const isPublicProductRead =
+    req.method === 'GET' &&
+    (req.path === '/products' ||
+      req.path === '/products/count' ||
+      /^\/products\/[^/]+\/?$/.test(req.path));
+
+  if (isPublicProductRead) {
+    return next();
+  }
+
+  return authenticateApiRequest(req, res, next);
+});
+
+// Customer account routes
+app.use('/api/account', accountRoutes);
+
+// Apply user restrictions
+app.use('/api', (req, res, next) => {
+  const isPublicProductRead =
+    req.method === 'GET' &&
+    (req.path === '/products' ||
+      req.path === '/products/count' ||
+      /^\/products\/[^/]+\/?$/.test(req.path));
+
+  if (isPublicProductRead) {
+    return next();
+  }
+
+  return restrictUserAccess(req, res, next);
+});
+
+app.use('/api/ecommerce', ecommerceRoutes);
+app.use('/api/pos', posRoutes);
 
 // Public shipping rate calculation.
 app.use('/api/shipping', shippingRoutes);

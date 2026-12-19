@@ -1,9 +1,27 @@
 import express from 'express';
+import nodemailer from 'nodemailer';
 import { authenticateApiRequest, requireAdmin } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// Always use the same Neon pool as server.js
+// ==========================================
+// EMAIL CONFIGURATION
+// ==========================================
+
+const transporter = nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT || 587),
+  secure: Number(process.env.SMTP_PORT) === 465,
+  auth: {
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+  },
+});
+
+// ==========================================
+// DATABASE CONNECTION
+// ==========================================
+
 function getPool(req) {
   const pool = req.app.locals.pool;
 
@@ -15,8 +33,125 @@ function getPool(req) {
 }
 
 // ==========================================
-// POST: Submit Contact Us message
-// PUBLIC - No authentication required
+// HTML SECURITY
+// ==========================================
+
+function escapeHtml(value) {
+  return String(value).replace(
+    /[&<>"']/g,
+    (char) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char]
+  );
+}
+
+// ==========================================
+// SEND CUSTOMER CONFIRMATION EMAIL
+// ==========================================
+
+async function sendContactConfirmation(name, email, subject) {
+  if (
+    !process.env.SMTP_HOST ||
+    !process.env.SMTP_USER ||
+    !process.env.SMTP_PASS
+  ) {
+    throw new Error('SMTP environment variables are not configured.');
+  }
+
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+
+    to: email,
+
+    subject: 'We have received your message - Sanmak',
+
+    text: `Dear ${name},
+
+Thank you for contacting Santosa Makmur (Sanmak).
+
+We have successfully received your enquiry.
+
+Subject: ${subject}
+
+Our customer service team will review your message and get back to you as soon as possible.
+
+Thank you for your interest in Sanmak!
+
+Best regards,
+Sanmak Customer Service Team
+https://santosamakmur.com`,
+
+    html: `
+      <div style="
+        font-family: Arial, sans-serif;
+        max-width: 600px;
+        margin: auto;
+        padding: 30px;
+        color: #333;
+        line-height: 1.6;
+      ">
+        <h2 style="color: #02BF2D;">
+          Thank you for contacting Sanmak!
+        </h2>
+
+        <p>Dear ${escapeHtml(name)},</p>
+
+        <p>
+          Thank you for contacting
+          <strong>Santosa Makmur (Sanmak)</strong>.
+          We have successfully received your enquiry.
+        </p>
+
+        <div style="
+          background: #f5f5f5;
+          padding: 15px;
+          border-radius: 8px;
+          margin: 20px 0;
+        ">
+          <strong>Your enquiry subject:</strong><br/>
+          ${escapeHtml(subject)}
+        </div>
+
+        <p>
+          Our customer service team will review your message
+          and get back to you as soon as possible.
+        </p>
+
+        <p>
+          Thank you for your interest in Sanmak!
+        </p>
+
+        <p>
+          Best regards,<br/>
+          <strong>Sanmak Customer Service Team</strong>
+        </p>
+
+        <a
+          href="https://santosamakmur.com"
+          style="
+            display: inline-block;
+            background: #02BF2D;
+            color: white;
+            padding: 12px 20px;
+            text-decoration: none;
+            border-radius: 6px;
+          "
+        >
+          Visit Sanmak
+        </a>
+      </div>
+    `,
+  });
+}
+
+// ==========================================
+// POST: SUBMIT CONTACT MESSAGE
+// PUBLIC - NO LOGIN REQUIRED
 // ==========================================
 
 router.post('/', async (req, res) => {
@@ -56,6 +191,7 @@ router.post('/', async (req, res) => {
       });
     }
 
+    // Save message to Neon PostgreSQL
     const result = await pool.query(
       `INSERT INTO public.contact_messages
        (name, email, subject, message)
@@ -64,9 +200,23 @@ router.post('/', async (req, res) => {
       [cleanName, cleanEmail, cleanSubject, cleanMessage]
     );
 
+    // Send confirmation email to customer
+    let emailSent = false;
+
+    try {
+      await sendContactConfirmation(cleanName, cleanEmail, cleanSubject);
+
+      emailSent = true;
+
+      console.log('Contact confirmation email sent:', cleanEmail);
+    } catch (emailError) {
+      console.error('Contact confirmation email failed:', emailError);
+    }
+
     return res.status(201).json({
       success: true,
-      message: 'Your message has been sent successfully.',
+      message: 'Your message has been received successfully.',
+      emailSent,
       data: result.rows[0],
     });
   } catch (error) {
@@ -81,7 +231,7 @@ router.post('/', async (req, res) => {
 });
 
 // ==========================================
-// GET: Retrieve all contact messages
+// GET: RETRIEVE ALL CONTACT MESSAGES
 // ADMIN ONLY
 // ==========================================
 
@@ -91,8 +241,8 @@ router.get('/', authenticateApiRequest, requireAdmin, async (req, res) => {
 
     const result = await pool.query(
       `SELECT *
-       FROM public.contact_messages
-       ORDER BY created_at DESC`
+         FROM public.contact_messages
+         ORDER BY created_at DESC`
     );
 
     res.json({
@@ -110,7 +260,7 @@ router.get('/', authenticateApiRequest, requireAdmin, async (req, res) => {
 });
 
 // ==========================================
-// GET: Retrieve one message
+// GET: RETRIEVE ONE CONTACT MESSAGE
 // ADMIN ONLY
 // ==========================================
 
@@ -120,8 +270,8 @@ router.get('/:id', authenticateApiRequest, requireAdmin, async (req, res) => {
 
     const result = await pool.query(
       `SELECT *
-       FROM public.contact_messages
-       WHERE id = $1`,
+         FROM public.contact_messages
+         WHERE id = $1`,
       [req.params.id]
     );
 
@@ -147,7 +297,7 @@ router.get('/:id', authenticateApiRequest, requireAdmin, async (req, res) => {
 });
 
 // ==========================================
-// PATCH: Update message status / notes
+// PATCH: UPDATE MESSAGE STATUS / NOTES
 // ADMIN ONLY
 // ==========================================
 
@@ -185,11 +335,11 @@ router.patch('/:id', authenticateApiRequest, requireAdmin, async (req, res) => {
 
     const result = await pool.query(
       `UPDATE public.contact_messages
-       SET status = COALESCE($1, status),
-           admin_notes = COALESCE($2, admin_notes),
-           updated_at = NOW()
-       WHERE id = $3
-       RETURNING *`,
+         SET status = COALESCE($1, status),
+             admin_notes = COALESCE($2, admin_notes),
+             updated_at = NOW()
+         WHERE id = $3
+         RETURNING *`,
       [status ?? null, admin_notes ?? null, req.params.id]
     );
 
@@ -215,7 +365,7 @@ router.patch('/:id', authenticateApiRequest, requireAdmin, async (req, res) => {
 });
 
 // ==========================================
-// DELETE: Delete contact message
+// DELETE: CONTACT MESSAGE
 // ADMIN ONLY
 // ==========================================
 
@@ -229,8 +379,8 @@ router.delete(
 
       const result = await pool.query(
         `DELETE FROM public.contact_messages
-       WHERE id = $1
-       RETURNING id`,
+         WHERE id = $1
+         RETURNING id`,
         [req.params.id]
       );
 
