@@ -8,6 +8,7 @@ import xenditRoutes from './routes/xendit.js';
 import accountRoutes from './routes/account.js';
 import reviewRoutes from './routes/reviews.js';
 import contactRoutes from './routes/contact.js';
+import productMediaRoutes from './routes/productMedia.js';
 import { randomUUID } from 'node:crypto';
 
 import authRoutes from './routes/auth.js';
@@ -162,6 +163,7 @@ app.use('/api/auth', authRoutes);
 // Public shipping rates
 app.use('/api/shipping', shippingRoutes);
 app.use('/api/reviews', reviewRoutes);
+app.use('/api/product-media', productMediaRoutes);
 
 // Public Xendit webhook
 app.use('/api/xendit', xenditRoutes);
