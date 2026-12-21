@@ -49,13 +49,13 @@ import {
 // API CONFIGURATION
 // --------------------------------------------------
 
-// const API_BASE = (
-//   import.meta.env.VITE_API_BASE_URL || 'https://base44sanmak2.onrender.com/api'
-// ).replace(/\/$/, '');
-
 const API_BASE = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api'
+  import.meta.env.VITE_API_BASE_URL || 'https://base44sanmak2.onrender.com/api'
 ).replace(/\/$/, '');
+
+// const API_BASE = (
+//   import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000/api'
+// ).replace(/\/$/, '');
 
 const TOKEN_KEY = 'stockflow_token';
 
