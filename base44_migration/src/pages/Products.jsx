@@ -1,17 +1,16 @@
+import { useState } from 'react';
+import { db } from '@/api/neonClient';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
-import { useState } from "react";
-import { db } from "@/api/neonClient";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from '@/components/ui/select';
 
 import {
   Plus,
@@ -21,12 +20,15 @@ import {
   Star,
   Layers,
   ScanLine,
-} from "lucide-react";
+} from 'lucide-react';
 
-import ProductCard from "../components/products/ProductCard";
-import ProductForm from "../components/products/ProductForm";
-import StockMovementForm from "../components/products/StockMovementForm";
-import { AddWarehouseButton, useWarehouses } from "../components/products/WarehouseSelect";
+import ProductCard from '../components/products/ProductCard';
+import ProductForm from '../components/products/ProductForm';
+import StockMovementForm from '../components/products/StockMovementForm';
+import {
+  AddWarehouseButton,
+  useWarehouses,
+} from '../components/products/WarehouseSelect';
 
 function WarehouseBar() {
   const { data: warehouses = [] } = useWarehouses();
@@ -34,38 +36,38 @@ function WarehouseBar() {
     <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-slate-600">
       <span className="font-medium">Warehouses:</span>
       {warehouses.map((w) => (
-        <span key={w.id} className="rounded-full border px-2 py-0.5 text-xs">{w.name}</span>
+        <span key={w.id} className="rounded-full border px-2 py-0.5 text-xs">
+          {w.name}
+        </span>
       ))}
       <AddWarehouseButton />
     </div>
   );
 }
-import CategoryManager from "../components/products/CategoryManager";
-import BulkEditBar from "../components/products/BulkEditBar";
-import BarcodeScannerModal from "../components/products/BarcodeScannerModal";
+import CategoryManager from '../components/products/CategoryManager';
+import BulkEditBar from '../components/products/BulkEditBar';
+import BarcodeScannerModal from '../components/products/BarcodeScannerModal';
 
-import { useAuth } from "@/lib/AuthContext";
+import { useAuth } from '@/lib/AuthContext';
 
 export default function Products() {
   const { user } = useAuth();
 
-  const isAdmin =
-    user?.role === "admin" ||
-    user?.role === "superadmin";
+  const isAdmin = user?.role === 'admin' || user?.role === 'superadmin';
 
   // ------------------------------------
   // STATE
   // ------------------------------------
 
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("all");
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('all');
 
   const [productFormOpen, setProductFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
 
   const [stockFormOpen, setStockFormOpen] = useState(false);
   const [stockProduct, setStockProduct] = useState(null);
-  const [stockType, setStockType] = useState("inbound");
+  const [stockType, setStockType] = useState('inbound');
 
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
   const [showFavourites, setShowFavourites] = useState(false);
@@ -82,10 +84,8 @@ export default function Products() {
   // LOAD PRODUCT CATEGORIES
   // ------------------------------------
 
-  const {
-    data: productCategories = [],
-  } = useQuery({
-    queryKey: ["productCategories"],
+  const { data: productCategories = [] } = useQuery({
+    queryKey: ['productCategories'],
     queryFn: () => db.entities.ProductCategory.list(),
   });
 
@@ -93,11 +93,8 @@ export default function Products() {
   // LOAD PRODUCTS AND VARIANTS
   // ------------------------------------
 
-  const {
-    data: products = [],
-    isLoading,
-  } = useQuery({
-    queryKey: ["products"],
+  const { data: products = [], isLoading } = useQuery({
+    queryKey: ['products'],
     queryFn: () => db.entities.Product.list(),
   });
 
@@ -106,12 +103,11 @@ export default function Products() {
   // ------------------------------------
 
   const createProduct = useMutation({
-    mutationFn: (data) =>
-      db.entities.Product.create(data),
+    mutationFn: (data) => db.entities.Product.create(data),
 
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["products"],
+        queryKey: ['products'],
       });
     },
   });
@@ -121,12 +117,11 @@ export default function Products() {
   // ------------------------------------
 
   const updateProduct = useMutation({
-    mutationFn: ({ id, data }) =>
-      db.entities.Product.update(id, data),
+    mutationFn: ({ id, data }) => db.entities.Product.update(id, data),
 
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["products"],
+        queryKey: ['products'],
       });
     },
   });
@@ -136,12 +131,11 @@ export default function Products() {
   // ------------------------------------
 
   const deleteProduct = useMutation({
-    mutationFn: (id) =>
-      db.entities.Product.delete(id),
+    mutationFn: (id) => db.entities.Product.delete(id),
 
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["products"],
+        queryKey: ['products'],
       });
     },
   });
@@ -156,11 +150,11 @@ export default function Products() {
 
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: ["products"],
+        queryKey: ['products'],
       });
 
       queryClient.invalidateQueries({
-        queryKey: ["movements"],
+        queryKey: ['movements'],
       });
     },
   });
@@ -174,26 +168,26 @@ export default function Products() {
   // ------------------------------------
 
   const handleSaveProduct = async (data, id) => {
+    let savedProduct;
+
     if (id) {
-      await updateProduct.mutateAsync({
+      savedProduct = await updateProduct.mutateAsync({
         id,
         data,
       });
     } else {
-      await createProduct.mutateAsync(data);
+      savedProduct = await createProduct.mutateAsync(data);
     }
 
-    setProductFormOpen(false);
-    setEditingProduct(null);
+    return savedProduct;
   };
-
   // ------------------------------------
   // STOCK IN
   // ------------------------------------
 
   const handleStockIn = (product) => {
     setStockProduct(product);
-    setStockType("inbound");
+    setStockType('inbound');
     setStockFormOpen(true);
   };
 
@@ -203,7 +197,7 @@ export default function Products() {
 
   const handleStockOut = (product) => {
     setStockProduct(product);
-    setStockType("outbound");
+    setStockType('outbound');
     setStockFormOpen(true);
   };
 
@@ -226,9 +220,7 @@ export default function Products() {
 
   const toggleSelect = (id) => {
     setSelectedIds((prev) =>
-      prev.includes(id)
-        ? prev.filter((x) => x !== id)
-        : [...prev, id]
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
   };
 
@@ -251,19 +243,17 @@ export default function Products() {
 
     try {
       await Promise.all(
-        selectedIds.map((id) =>
-          db.entities.Product.update(id, data)
-        )
+        selectedIds.map((id) => db.entities.Product.update(id, data))
       );
 
       await queryClient.invalidateQueries({
-        queryKey: ["products"],
+        queryKey: ['products'],
       });
 
       exitSelectionMode();
     } catch (error) {
-      console.error("Bulk update failed:", error);
-      alert(error.message || "Failed to update products.");
+      console.error('Bulk update failed:', error);
+      alert(error.message || 'Failed to update products.');
     } finally {
       setIsBulkSaving(false);
     }
@@ -276,9 +266,7 @@ export default function Products() {
   const filteredProducts = products.filter((product) => {
     const searchTerm = search.toLowerCase().trim();
 
-    const variants = Array.isArray(product.variants)
-      ? product.variants
-      : [];
+    const variants = Array.isArray(product.variants) ? product.variants : [];
 
     // Search parent product name and SKU
     const matchesParent =
@@ -286,26 +274,19 @@ export default function Products() {
       product.sku?.toLowerCase().includes(searchTerm);
 
     // Search variant colors and SKUs
-    const matchesVariant = variants.some((variant) =>
-      variant.color?.toLowerCase().includes(searchTerm) ||
-      variant.sku?.toLowerCase().includes(searchTerm)
+    const matchesVariant = variants.some(
+      (variant) =>
+        variant.color?.toLowerCase().includes(searchTerm) ||
+        variant.sku?.toLowerCase().includes(searchTerm)
     );
 
-    const matchesSearch =
-      !searchTerm || matchesParent || matchesVariant;
+    const matchesSearch = !searchTerm || matchesParent || matchesVariant;
 
-    const matchesCategory =
-      category === "all" ||
-      product.category === category;
+    const matchesCategory = category === 'all' || product.category === category;
 
-    const matchesFav =
-      !showFavourites || product.is_favourite;
+    const matchesFav = !showFavourites || product.is_favourite;
 
-    return (
-      matchesSearch &&
-      matchesCategory &&
-      matchesFav
-    );
+    return matchesSearch && matchesCategory && matchesFav;
   });
 
   // ------------------------------------
@@ -314,10 +295,7 @@ export default function Products() {
 
   const totalVariantCount = products.reduce(
     (total, product) =>
-      total +
-      (Array.isArray(product.variants)
-        ? product.variants.length
-        : 0),
+      total + (Array.isArray(product.variants) ? product.variants.length : 0),
     0
   );
 
@@ -328,7 +306,6 @@ export default function Products() {
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-
         {/* HEADER */}
 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
@@ -339,41 +316,32 @@ export default function Products() {
 
             <p className="text-slate-500 mt-1">
               {products.length} products
-              {" · "}
+              {' · '}
               {totalVariantCount} variants in inventory
             </p>
           </div>
 
           {isAdmin && (
             <div className="flex gap-2 flex-wrap justify-end">
-
               <Button
-                variant={showFavourites ? "default" : "outline"}
-                onClick={() =>
-                  setShowFavourites((value) => !value)
-                }
+                variant={showFavourites ? 'default' : 'outline'}
+                onClick={() => setShowFavourites((value) => !value)}
               >
                 <Star
                   className={`w-4 h-4 mr-2 ${
-                    showFavourites ? "fill-white" : ""
+                    showFavourites ? 'fill-white' : ''
                   }`}
                 />
                 Favourites
               </Button>
 
               <Button
-                variant={selectionMode ? "default" : "outline"}
-                onClick={
-                  selectionMode
-                    ? exitSelectionMode
-                    : enterSelectionMode
-                }
+                variant={selectionMode ? 'default' : 'outline'}
+                onClick={selectionMode ? exitSelectionMode : enterSelectionMode}
               >
                 <Layers className="w-4 h-4 mr-2" />
 
-                {selectionMode
-                  ? `${selectedIds.length} selected`
-                  : "Bulk Edit"}
+                {selectionMode ? `${selectedIds.length} selected` : 'Bulk Edit'}
               </Button>
 
               <Button
@@ -393,7 +361,6 @@ export default function Products() {
                 <Plus className="w-4 h-4 mr-2" />
                 Add Product
               </Button>
-
             </div>
           )}
         </div>
@@ -405,10 +372,8 @@ export default function Products() {
         {/* SEARCH AND FILTER */}
 
         <div className="flex flex-col sm:flex-row gap-4 mb-6">
-
           <div className="relative flex-1 flex gap-2">
             <div className="relative flex-1">
-
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
 
               <Input
@@ -417,7 +382,6 @@ export default function Products() {
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-10"
               />
-
             </div>
 
             <Button
@@ -430,32 +394,25 @@ export default function Products() {
             </Button>
           </div>
 
-          <Select
-            value={category}
-            onValueChange={setCategory}
-          >
+          <Select value={category} onValueChange={setCategory}>
             <SelectTrigger className="w-full sm:w-48">
               <SelectValue />
             </SelectTrigger>
 
             <SelectContent>
-              <SelectItem value="all">
-                All Categories
-              </SelectItem>
+              <SelectItem value="all">All Categories</SelectItem>
 
               {productCategories
-                .filter((c, i, all) => all.findIndex((x) => x.value === c.value) === i)
+                .filter(
+                  (c, i, all) => all.findIndex((x) => x.value === c.value) === i
+                )
                 .map((c) => (
-                <SelectItem
-                  key={c.value}
-                  value={c.value}
-                >
-                  {c.name}
-                </SelectItem>
-              ))}
+                  <SelectItem key={c.value} value={c.value}>
+                    {c.name}
+                  </SelectItem>
+                ))}
             </SelectContent>
           </Select>
-
         </div>
 
         {/* PRODUCT LIST */}
@@ -464,15 +421,11 @@ export default function Products() {
           <div className="flex items-center justify-center py-16">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-slate-900" />
           </div>
-
         ) : filteredProducts.length === 0 ? (
-
           <div className="text-center py-16">
             <Package className="w-12 h-12 text-slate-300 mx-auto mb-4" />
 
-            <p className="text-slate-500">
-              No products found
-            </p>
+            <p className="text-slate-500">No products found</p>
 
             {isAdmin && (
               <Button
@@ -487,11 +440,8 @@ export default function Products() {
               </Button>
             )}
           </div>
-
         ) : (
-
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-
             {filteredProducts.map((product) => (
               <ProductCard
                 key={product.id}
@@ -503,9 +453,7 @@ export default function Products() {
                 onStockIn={handleStockIn}
                 onStockOut={handleStockOut}
                 onDelete={(p) => {
-                  if (
-                    confirm(`Delete "${p.name}"?`)
-                  ) {
+                  if (confirm(`Delete "${p.name}"?`)) {
                     deleteProduct.mutate(p.id);
                   }
                 }}
@@ -515,7 +463,6 @@ export default function Products() {
                 onToggleSelect={toggleSelect}
               />
             ))}
-
           </div>
         )}
 
@@ -523,7 +470,13 @@ export default function Products() {
 
         <ProductForm
           open={productFormOpen}
-          onOpenChange={setProductFormOpen}
+          onOpenChange={(value) => {
+            setProductFormOpen(value);
+
+            if (!value) {
+              setEditingProduct(null);
+            }
+          }}
           product={editingProduct}
           onSave={handleSaveProduct}
         />
@@ -565,7 +518,6 @@ export default function Products() {
             isSaving={isBulkSaving}
           />
         )}
-
       </div>
     </div>
   );

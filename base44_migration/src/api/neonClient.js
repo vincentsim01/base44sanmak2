@@ -1,5 +1,8 @@
-const API_URL = //'http://localhost:3000';
-  import.meta.env.VITE_API_URL || 'https://base44sanmak2.onrender.com';
+// const API_URL = 'http://localhost:3000';
+//   import.meta.env.VITE_API_URL || 'https://base44sanmak2.onrender.com';
+
+const API_URL = 'http://localhost:3000';
+
 // --------------------------------------
 // AUTHENTICATION HEADERS
 // --------------------------------------
