@@ -174,7 +174,8 @@ app.use('/api', (req, res, next) => {
     req.method === 'GET' &&
     (req.path === '/products' ||
       req.path === '/products/count' ||
-      /^\/products\/[^/]+\/?$/.test(req.path));
+      /^\/products\/[^/]+\/?$/.test(req.path) ||
+      /^\/product-media\/product\/[^/]+\/?$/.test(req.path));
 
   if (isPublicProductRead) {
     return next();
