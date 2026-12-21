@@ -6,6 +6,7 @@ import ecommerceRoutes from './routes/ecommerce.js';
 import shippingRoutes from './routes/shipping.js';
 import xenditRoutes from './routes/xendit.js';
 import accountRoutes from './routes/account.js';
+import reviewRoutes from './routes/reviews.js';
 import contactRoutes from './routes/contact.js';
 import { randomUUID } from 'node:crypto';
 
@@ -160,6 +161,7 @@ app.use('/api/auth', authRoutes);
 
 // Public shipping rates
 app.use('/api/shipping', shippingRoutes);
+app.use('/api/reviews', reviewRoutes);
 
 // Public Xendit webhook
 app.use('/api/xendit', xenditRoutes);
