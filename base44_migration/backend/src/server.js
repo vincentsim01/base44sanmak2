@@ -9,6 +9,8 @@ import accountRoutes from './routes/account.js';
 import reviewRoutes from './routes/reviews.js';
 import contactRoutes from './routes/contact.js';
 import productMediaRoutes from './routes/productMedia.js';
+import blogRoutes from './routes/blog.js';
+import websiteAboutRoutes from './routes/websiteAbout.js';
 import { randomUUID } from 'node:crypto';
 
 import authRoutes from './routes/auth.js';
@@ -19,6 +21,7 @@ import {
 } from './middleware/auth.js';
 import posRoutes from './routes/pos.js';
 import { deleteProductVariants } from './deleteProductVariants.js';
+import websiteBannersRoutes from './routes/websiteBanners.js';
 
 import {
   changeWarehouseStock,
@@ -159,6 +162,11 @@ app.get('/api/health', async (req, res) => {
 
 app.use('/api/contact', contactRoutes);
 app.use('/api/auth', authRoutes);
+
+// Website banner routes
+app.use('/api/website-banners', websiteBannersRoutes);
+app.use('/api/website-about', websiteAboutRoutes);
+app.use('/api/blog', blogRoutes);
 
 // Public shipping rates
 app.use('/api/shipping', shippingRoutes);
