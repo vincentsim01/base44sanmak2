@@ -449,6 +449,23 @@ app.get('/api/products', async (req, res) => {
     const result = await pool.query(`
       SELECT
         p.*,
+
+        COALESCE(
+          (
+            SELECT COALESCE(pm.thumbnail_url, pm.media_url)
+            FROM product_media pm
+            WHERE pm.product_id = p.id
+              AND pm.variant_id IS NULL
+  
+            ORDER BY
+              pm.is_primary DESC,
+              pm.sort_order ASC,
+              pm.created_at ASC
+            LIMIT 1
+          ),
+          p.image_url
+        ) AS general_image_url,
+
         COALESCE(
           json_agg(
             json_build_object(
@@ -470,10 +487,13 @@ app.get('/api/products', async (req, res) => {
           ) FILTER (WHERE pv.id IS NOT NULL),
           '[]'::json
         ) AS variants
+
       FROM products p
+
       LEFT JOIN product_variants pv
         ON pv.product_id = p.id
         AND pv.archived_at IS NULL
+
       GROUP BY p.id
       ORDER BY p.created_date DESC NULLS LAST
     `);
@@ -516,6 +536,23 @@ app.get('/api/products/:id', async (req, res) => {
       `
         SELECT
           p.*,
+
+          COALESCE(
+            (
+              SELECT COALESCE(pm.thumbnail_url, pm.media_url)
+              FROM product_media pm
+              WHERE pm.product_id = p.id
+                AND pm.variant_id IS NULL
+                AND pm.media_type = 'image'
+              ORDER BY
+                pm.is_primary DESC,
+                pm.sort_order ASC,
+                pm.created_at ASC
+              LIMIT 1
+            ),
+            p.image_url
+          ) AS general_image_url,
+
           COALESCE(
             json_agg(
               json_build_object(
@@ -537,10 +574,13 @@ app.get('/api/products/:id', async (req, res) => {
             ) FILTER (WHERE pv.id IS NOT NULL),
             '[]'::json
           ) AS variants
+
         FROM products p
+
         LEFT JOIN product_variants pv
           ON pv.product_id = p.id
           AND pv.archived_at IS NULL
+
         WHERE p.id = $1
         GROUP BY p.id
       `,
