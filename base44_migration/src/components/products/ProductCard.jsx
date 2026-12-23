@@ -52,7 +52,6 @@ export default function ProductCard({
   const updatedDate = product.updated_date
     ? new Date(product.updated_date)
     : null;
-  const thumbnail = product.general_image_url || product.image_url;
 
   return (
     <Card
@@ -80,9 +79,9 @@ export default function ProductCard({
           </div>
         )}
         <div className="w-16 h-16 rounded-xl bg-slate-100 flex items-center justify-center overflow-hidden flex-shrink-0">
-          {thumbnail ? (
+          {product.image_url ? (
             <img
-              src={thumbnail}
+              src={product.image_url}
               alt={product.name}
               className="w-full h-full object-cover"
             />
