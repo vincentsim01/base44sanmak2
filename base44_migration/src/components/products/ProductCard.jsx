@@ -46,6 +46,23 @@ export default function ProductCard({
 }) {
   const currency = useCurrency();
   const { user } = useAuth();
+  const thumbnail =
+    product.general_image_url ||
+    product.generalImageUrl ||
+    product.image ||
+    product.image_url ||
+    product.product_media?.find(
+      (media) => media.variant_id == null && media.media_type === 'image'
+    )?.media_url ||
+    product.media?.find(
+      (media) => media.variant_id == null && media.media_type === 'image'
+    )?.media_url ||
+    null;
+
+  console.log('PRODUCT NAME:', product.name);
+  console.log('IMAGE URL:', product.image_url);
+  console.log('GENERAL IMAGE URL:', product.general_image_url);
+  console.log('FINAL THUMBNAIL:', thumbnail);
   const isAdmin = user?.role === 'admin';
   const isLowStock =
     product.quantity <= product.min_stock_level && product.status === 'active';
@@ -79,11 +96,14 @@ export default function ProductCard({
           </div>
         )}
         <div className="w-16 h-16 rounded-xl bg-slate-100 flex items-center justify-center overflow-hidden flex-shrink-0">
-          {product.image_url ? (
+          {thumbnail ? (
             <img
-              src={product.image_url}
+              src={thumbnail}
               alt={product.name}
               className="w-full h-full object-cover"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
             />
           ) : (
             <Package className="w-8 h-8 text-slate-400" />
