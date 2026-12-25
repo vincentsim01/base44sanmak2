@@ -92,6 +92,10 @@ const createEmptyVariant = () => ({
   color: '',
   sku: '',
   quantity: 0,
+  shipping_weight_grams: '',
+  shipping_length_cm: '',
+  shipping_width_cm: '',
+  shipping_height_cm: '',
   unit_price: 0,
   warehouse_location: '',
   supplier: '',
@@ -203,6 +207,10 @@ export default function ProductForm({ open, onOpenChange, product, onSave }) {
             color: 'Default',
             sku: product.sku || '',
             quantity: product.quantity || 0,
+            shipping_weight_grams: product.shipping_weight_grams ?? '',
+            shipping_length_cm: product.shipping_length_cm ?? '',
+            shipping_width_cm: product.shipping_width_cm ?? '',
+            shipping_height_cm: product.shipping_height_cm ?? '',
             unit_price: product.unit_price || 0,
             warehouse_location: product.warehouse_location || '',
             supplier: product.supplier || '',
@@ -225,6 +233,10 @@ export default function ProductForm({ open, onOpenChange, product, onSave }) {
           color: variant.color || '',
           sku: variant.sku || '',
           quantity: Number(variant.quantity) || 0,
+          shipping_weight_grams: variant.shipping_weight_grams ?? '',
+          shipping_length_cm: variant.shipping_length_cm ?? '',
+          shipping_width_cm: variant.shipping_width_cm ?? '',
+          shipping_height_cm: variant.shipping_height_cm ?? '',
           unit_price: Number(variant.unit_price) || 0,
           warehouse_location: variant.warehouse_location || '',
           supplier: variant.supplier || '',
@@ -898,6 +910,23 @@ export default function ProductForm({ open, onOpenChange, product, onSave }) {
 
           warehouse_changes: warehouseChanges,
 
+          shipping_weight_grams:
+            variant.shipping_weight_grams === ''
+              ? null
+              : Number(variant.shipping_weight_grams),
+          shipping_length_cm:
+            variant.shipping_length_cm === ''
+              ? null
+              : Number(variant.shipping_length_cm),
+          shipping_width_cm:
+            variant.shipping_width_cm === ''
+              ? null
+              : Number(variant.shipping_width_cm),
+          shipping_height_cm:
+            variant.shipping_height_cm === ''
+              ? null
+              : Number(variant.shipping_height_cm),
+
           unit_price: Number(variant.unit_price) || 0,
 
           warehouse_location: variant.warehouse_location,
@@ -1528,6 +1557,98 @@ export default function ProductForm({ open, onOpenChange, product, onSave }) {
                       placeholder="e.g. KKB-BLK"
                       required
                     />
+                  </div>
+
+                  {/* SHIPPING DIMENSIONS */}
+
+                  <div className="sm:col-span-2 rounded-lg border bg-white p-3 space-y-3">
+                    <div>
+                      <Label className="font-semibold">
+                        Shipping Dimensions
+                      </Label>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Enter the packed product measurements used for courier
+                        shipping calculations.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <Label>Weight (grams)</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={variant.shipping_weight_grams ?? ''}
+                          disabled={saving}
+                          onChange={(e) =>
+                            updateVariant(
+                              index,
+                              'shipping_weight_grams',
+                              e.target.value
+                            )
+                          }
+                          placeholder="e.g. 250"
+                        />
+                      </div>
+
+                      <div>
+                        <Label>Length (cm)</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          value={variant.shipping_length_cm ?? ''}
+                          disabled={saving}
+                          onChange={(e) =>
+                            updateVariant(
+                              index,
+                              'shipping_length_cm',
+                              e.target.value
+                            )
+                          }
+                          placeholder="e.g. 20"
+                        />
+                      </div>
+
+                      <div>
+                        <Label>Width (cm)</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          value={variant.shipping_width_cm ?? ''}
+                          disabled={saving}
+                          onChange={(e) =>
+                            updateVariant(
+                              index,
+                              'shipping_width_cm',
+                              e.target.value
+                            )
+                          }
+                          placeholder="e.g. 15"
+                        />
+                      </div>
+
+                      <div>
+                        <Label>Height / Size (cm)</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          value={variant.shipping_height_cm ?? ''}
+                          disabled={saving}
+                          onChange={(e) =>
+                            updateVariant(
+                              index,
+                              'shipping_height_cm',
+                              e.target.value
+                            )
+                          }
+                          placeholder="e.g. 5"
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   {/* WAREHOUSE STOCK */}
